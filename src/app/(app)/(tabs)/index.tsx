@@ -23,7 +23,7 @@ import {
   Sun,
   Thermometer,
 } from 'lucide-react-native';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, G } from 'react-native-svg';
 
 import { SectionHeader } from '@/components/ui/section-header';
 import { useGardenEnvironment } from '@/context/garden-environment';
@@ -56,7 +56,7 @@ export default function DashboardScreen() {
   const isDark = useResolvedColorScheme() === 'dark';
   const { plants, careLogs, growthEntries, waterPlant, logCare } = usePlants();
   const { environment } = useGardenEnvironment();
-  const { listings } = useMarketplace();
+  const { listingsTotal } = useMarketplace();
   const { unreadCount } = useNotifications();
   const { careChartRange: range, setCareChartRange: setRange } = useDashboardPrefs();
   const [fontsLoaded] = useFonts({
@@ -158,7 +158,7 @@ export default function DashboardScreen() {
     ? plants.find((p) => p.id === recentGrowth.plantId)
     : undefined;
 
-  const activeListings = listings.filter((l) => l.status === 'active').length;
+  const activeListings = listingsTotal;
 
   function completeTask(task: CareTask) {
     if (task.kind === 'water') {
@@ -540,19 +540,19 @@ function HealthRing({ score, accent, track }: { score: number; accent: string; t
     <View style={styles.ring}>
       <Svg width={112} height={112} viewBox="0 0 112 112">
         <Circle cx="56" cy="56" r="48" stroke={track} strokeWidth="10" fill="none" />
-        <Circle
-          cx="56"
-          cy="56"
-          r="48"
-          stroke={accent}
-          strokeWidth="10"
-          fill="none"
-          strokeDasharray={`${circumference}`}
-          strokeDashoffset={`${circumference * (1 - score / 100)}`}
-          strokeLinecap="round"
-          rotation="-90"
-          origin="56,56"
-        />
+        <G transform="rotate(-90 56 56)">
+          <Circle
+            cx="56"
+            cy="56"
+            r="48"
+            stroke={accent}
+            strokeWidth="10"
+            fill="none"
+            strokeDasharray={`${circumference}`}
+            strokeDashoffset={`${circumference * (1 - score / 100)}`}
+            strokeLinecap="round"
+          />
+        </G>
       </Svg>
       <View style={styles.ringText}>
         <ThemedText style={styles.score}>{score}</ThemedText>

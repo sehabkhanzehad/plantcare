@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
@@ -15,9 +16,13 @@ import { useTheme } from '@/hooks/use-theme';
 export default function ShopOrdersScreen() {
   const theme = useTheme();
   const { user } = useSession();
-  const { getOrdersForBuyer } = useMarketplace();
+  const { getOrdersForBuyer, refreshOrders } = useMarketplace();
   const { highlight } = useLocalSearchParams<{ highlight?: string }>();
   const orders = user?.email ? getOrdersForBuyer(user.email) : [];
+
+  useEffect(() => {
+    void refreshOrders();
+  }, [refreshOrders]);
 
   return (
     <Screen scroll padded tabBarInset>

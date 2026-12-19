@@ -1,4 +1,5 @@
-import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, BadgeCheck } from 'lucide-react-native';
 
@@ -6,7 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
-import { formatPrice } from '@/constants/mock-marketplace';
+import { formatPrice } from '@/types/marketplace';
 import { CardRadius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/auth';
 import { useMarketplace } from '@/context/marketplace';
@@ -17,9 +18,33 @@ export default function ShopListingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const { user } = useSession();
-  const { listings, purchaseListing } = useMarketplace();
+  const { getListing, fetchListingById, purchaseListing } = useMarketplace();
   const { addNotification } = useNotifications();
-  const listing = listings.find((item) => item.id === id);
+  const [listing, setListing] = useState(() => (id ? getListing(id) : undefined));
+  const [loading, setLoading] = useState(!listing);
+
+  useEffect(() => {
+    if (!id) return;
+    const cached = getListing(id);
+    if (cached) {
+      setListing(cached);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    void fetchListingById(id).then((item) => {
+      setListing(item);
+      setLoading(false);
+    });
+  }, [fetchListingById, getListing, id]);
+
+  if (loading) {
+    return (
+      <Screen padded>
+        <ThemedText themeColor="textSecondary">Loading listing…</ThemedText>
+      </Screen>
+    );
+  }
 
   if (!listing) {
     return (
@@ -38,7 +63,7 @@ export default function ShopListingDetailScreen() {
       (activeListing.isOfficialStore && user.role === 'admin'));
   const canBuy = activeListing.status === 'active' && activeListing.quantity > 0 && !isOwner;
 
-  function onBuy() {
+  async function onBuy() {
     if (!user?.email) {
       Alert.alert('Sign in required', 'You need an account to purchase.');
       return;
@@ -50,8 +75,8 @@ export default function ShopListingDetailScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Confirm order',
-          onPress: () => {
-            const result = purchaseListing(activeListing.id, {
+          onPress: async () => {
+            const result = await purchaseListing(activeListing.id, {
               id: user.email,
               name: user.name || user.email.split('@')[0],
               email: user.email,
@@ -88,8 +113,16 @@ export default function ShopListingDetailScreen() {
         ) : null}
       </View>
 
-      {activeListing.imageUris[0] ? (
-        <Image source={{ uri: activeListing.imageUris[0] }} style={styles.hero} />
+      {activeListing.imageUris.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.galleryScroll}
+          contentContainerStyle={styles.galleryContent}>
+          {activeListing.imageUris.map((uri) => (
+            <Image key={uri} source={{ uri }} style={styles.hero} />
+          ))}
+        </ScrollView>
       ) : null}
 
       <View style={styles.header}>
@@ -155,11 +188,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  galleryScroll: {
+    marginBottom: Spacing.three,
+  },
+  galleryContent: {
+    gap: Spacing.two,
+  },
   hero: {
-    width: '100%',
+    width: 280,
     height: 220,
     borderRadius: CardRadius,
-    marginBottom: Spacing.three,
   },
   header: {
     gap: Spacing.two,

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowLeft, BadgeCheck } from 'lucide-react-native';
@@ -19,7 +20,11 @@ import { useTheme } from '@/hooks/use-theme';
 export default function MyShopListingsScreen() {
   const theme = useTheme();
   const { user } = useSession();
-  const { getListingsForSeller } = useMarketplace();
+  const { getListingsForSeller, refreshMyListings } = useMarketplace();
+
+  useEffect(() => {
+    void refreshMyListings();
+  }, [refreshMyListings]);
 
   const sellerKey =
     user?.role === 'admin' ? PLANTCARE_STORE_ID : user?.email ?? '';

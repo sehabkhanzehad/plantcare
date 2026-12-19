@@ -97,5 +97,8 @@ export const Spacing = {
 } as const;
 
 export const CardRadius = 20;
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
+
+/** Vertical space to clear the floating tab bar in `app-tabs.tsx` (bottom 18, bar 64, featured lift 22). */
+export const BottomTabInset = 18 + 64 + 22 + Spacing.three;
+
 export const MaxContentWidth = 800;

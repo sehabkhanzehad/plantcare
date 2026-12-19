@@ -2,9 +2,9 @@ import {
   Bell,
   CalendarDays,
   Leaf,
-  PenLine,
+  MessageSquarePlus,
   ShoppingBag,
-  Tag,
+  Store,
   type LucideIcon,
 } from 'lucide-react-native';
 
@@ -41,7 +41,7 @@ export const QUICK_ACTION_DEFS: QuickActionDef[] = [
   {
     key: 'sell',
     label: 'Sell a plant',
-    icon: Tag,
+    icon: Store,
     colorKey: 'statusHealthy',
     route: '/shop/create',
   },
@@ -55,7 +55,7 @@ export const QUICK_ACTION_DEFS: QuickActionDef[] = [
   {
     key: 'post',
     label: 'Create post',
-    icon: PenLine,
+    icon: MessageSquarePlus,
     colorKey: 'fixed',
     fixedColor: '#2F6F8F',
     route: '/post/create',

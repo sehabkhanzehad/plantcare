@@ -72,7 +72,17 @@ export default function OnboardingScreen() {
       completeOnboarding();
       return;
     }
-    listRef.current?.scrollToIndex({ index: index + 1, animated: true });
+    const nextIndex = index + 1;
+    setIndex(nextIndex);
+    // scrollToOffset is reliable on web; scrollToIndex often fails without getItemLayout.
+    listRef.current?.scrollToOffset({ offset: nextIndex * width, animated: true });
+  }
+
+  function syncIndexFromOffset(offsetX: number) {
+    const next = Math.round(offsetX / width);
+    if (next !== index && next >= 0 && next < SLIDES.length) {
+      setIndex(next);
+    }
   }
 
   return (
@@ -101,9 +111,16 @@ export default function OnboardingScreen() {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         bounces={false}
+        getItemLayout={(_, slideIndex) => ({
+          length: width,
+          offset: width * slideIndex,
+          index: slideIndex,
+        })}
         onMomentumScrollEnd={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
-          const next = Math.round(e.nativeEvent.contentOffset.x / width);
-          if (next !== index) setIndex(next);
+          syncIndexFromOffset(e.nativeEvent.contentOffset.x);
+        }}
+        onScrollEndDrag={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
+          syncIndexFromOffset(e.nativeEvent.contentOffset.x);
         }}
         renderItem={({ item }) => (
           <View style={[styles.slide, { width }]}>
@@ -280,6 +297,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.three,
+    zIndex: 2,
   },
   actionRow: {
     flexDirection: 'row',

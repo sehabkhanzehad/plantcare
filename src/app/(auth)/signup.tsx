@@ -1,7 +1,6 @@
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 
 import { ThemedText } from '@/components/themed-text';
@@ -9,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { useSession } from '@/context/auth';
+import { ApiError } from '@/lib/api-client';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -30,6 +30,7 @@ export default function SignUpScreen() {
     confirm?: string;
   }>({});
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   function validate() {
     const next: typeof errors = {};
@@ -44,13 +45,30 @@ export default function SignUpScreen() {
     return Object.keys(next).length === 0;
   }
 
-  function onSubmit() {
+  async function onSubmit() {
     if (!validate()) return;
+    setFormError(null);
     setLoading(true);
-    setTimeout(() => {
-      signUp(name, email, password);
+    try {
+      await signUp(name, email, password);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.fieldErrors) {
+          setErrors((prev) => ({
+            ...prev,
+            name: error.fieldErrors?.name,
+            email: error.fieldErrors?.email,
+            password: error.fieldErrors?.password,
+            confirm: error.fieldErrors?.password_confirmation,
+          }));
+        }
+        setFormError(error.message);
+      } else {
+        setFormError('Could not create your account. Check your connection and try again.');
+      }
+    } finally {
       setLoading(false);
-    }, 350);
+    }
   }
 
   return (
@@ -122,25 +140,15 @@ export default function SignUpScreen() {
               error={errors.confirm}
               style={styles.input}
             />
+            {formError ? (
+              <ThemedText type="small" style={{ color: theme.danger, textAlign: 'center' }}>
+                {formError}
+              </ThemedText>
+            ) : null}
             <Button title="Create account" onPress={onSubmit} loading={loading} style={styles.cta} />
           </View>
 
-          <View style={styles.divider}>
-            <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-            <ThemedText type="small" themeColor="textSecondary">
-              or
-            </ThemedText>
-            <View style={[styles.dividerLine, { backgroundColor: theme.border }]} />
-          </View>
-
-          <View style={[styles.googleButton, { borderColor: theme.border }]}>
-            <Image
-              source={{ uri: 'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg' }}
-              style={styles.googleIcon}
-              contentFit="contain"
-            />
-            <ThemedText type="smallBold">Continue with Google</ThemedText>
-          </View>
+          {/* Google sign-in omitted — email and password only for now. */}
 
           <View style={styles.footer}>
             <ThemedText type="small" numberOfLines={1} themeColor="textSecondary">
@@ -214,29 +222,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
     borderRadius: 12,
     paddingHorizontal: Spacing.two,
-  },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    marginVertical: Spacing.three,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-  },
-  googleButton: {
-    minHeight: 52,
-    borderWidth: 1,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-  },
-  googleIcon: {
-    width: 20,
-    height: 20,
   },
   footer: {
     flexDirection: 'row',

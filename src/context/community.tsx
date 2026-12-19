@@ -4,17 +4,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   type PropsWithChildren,
 } from 'react';
 
-import {
-  SEED_COMMUNITY_COMMENTS,
-  SEED_COMMUNITY_POSTS,
-  type CommunityComment,
-  type CommunityPost,
-  type PostCategory,
-} from '@/constants/mock-community';
-import { useStorageState } from '@/hooks/use-storage-state';
+import { useSession } from '@/context/auth';
+import { ApiError } from '@/lib/api-client';
+import * as communityApi from '@/services/community-api';
+
+import type { CommunityComment, CommunityPost, PostCategory } from '@/types/community';
 
 export type { CommunityComment, CommunityPost, PostCategory };
 
@@ -34,35 +32,35 @@ type AddCommentInput = {
   body: string;
 };
 
+export type PostBrowseFilters = {
+  q?: string;
+  category?: PostCategory | 'All';
+  resolution?: 'all' | 'solved' | 'open';
+};
+
 type CommunityContextValue = {
   posts: CommunityPost[];
-  comments: CommunityComment[];
   isLoading: boolean;
-  createPost: (input: CreatePostInput) => string;
-  addComment: (input: AddCommentInput) => void;
-  toggleLike: (postId: string, userId: string) => void;
-  acceptAnswer: (postId: string, commentId: string, authorId: string) => void;
-  reportPost: (postId: string) => void;
+  isLoadingMore: boolean;
+  error: string | null;
+  postsTotal: number;
+  postsPage: number;
+  postsLastPage: number;
+  browseFilters: PostBrowseFilters;
+  setBrowseFilters: (filters: PostBrowseFilters) => void;
+  refreshPosts: () => Promise<void>;
+  loadMorePosts: () => Promise<void>;
+  createPost: (input: CreatePostInput) => Promise<string>;
+  addComment: (input: AddCommentInput) => Promise<void>;
+  acceptAnswer: (postId: string, commentId: string, authorId: string) => Promise<boolean>;
+  reportPost: (postId: string) => Promise<void>;
   getCommentsForPost: (postId: string) => CommunityComment[];
+  ensureCommentsLoaded: (postId: string) => Promise<CommunityComment[]>;
+  getPost: (id: string) => CommunityPost | undefined;
+  fetchPostById: (id: string) => Promise<CommunityPost | undefined>;
 };
 
 const CommunityContext = createContext<CommunityContextValue | null>(null);
-
-const POSTS_KEY = 'plantcare_community_posts';
-const COMMENTS_KEY = 'plantcare_community_comments';
-
-function nowISO() {
-  return new Date().toISOString();
-}
-
-function parseList<T>(raw: string | null): T[] | null {
-  if (raw == null) return null;
-  try {
-    return JSON.parse(raw) as T[];
-  } catch {
-    return [];
-  }
-}
 
 export function useCommunity() {
   const value = useContext(CommunityContext);
@@ -73,143 +71,276 @@ export function useCommunity() {
 }
 
 export function CommunityProvider({ children }: PropsWithChildren) {
-  const [[isPostsLoading, postsRaw], setPostsRaw] = useStorageState(POSTS_KEY);
-  const [[isCommentsLoading, commentsRaw], setCommentsRaw] = useStorageState(COMMENTS_KEY);
+  const { session } = useSession();
+  const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [postCache, setPostCache] = useState<Record<string, CommunityPost>>({});
+  const [commentsByPost, setCommentsByPost] = useState<Record<string, CommunityComment[]>>({});
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [postsPage, setPostsPage] = useState(1);
+  const [postsLastPage, setPostsLastPage] = useState(1);
+  const [postsTotal, setPostsTotal] = useState(0);
+  const [browseFilters, setBrowseFiltersState] = useState<PostBrowseFilters>({
+    category: 'All',
+    resolution: 'all',
+  });
 
-  const isLoading = isPostsLoading || isCommentsLoading;
+  const mergePostsIntoCache = useCallback((items: CommunityPost[]) => {
+    setPostCache((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        next[item.id] = item;
+      }
+      return next;
+    });
+  }, []);
 
-  useEffect(() => {
-    if (isPostsLoading) return;
-    if (postsRaw == null) {
-      setPostsRaw(JSON.stringify(SEED_COMMUNITY_POSTS));
-    }
-  }, [isPostsLoading, postsRaw, setPostsRaw]);
+  const loadPage = useCallback(
+    async (page: number, append: boolean, filters: PostBrowseFilters = browseFilters) => {
+      try {
+        if (append) {
+          setIsLoadingMore(true);
+        } else {
+          setIsLoading(true);
+        }
+        setError(null);
 
-  useEffect(() => {
-    if (isCommentsLoading) return;
-    if (commentsRaw == null) {
-      setCommentsRaw(JSON.stringify(SEED_COMMUNITY_COMMENTS));
-    }
-  }, [isCommentsLoading, commentsRaw, setCommentsRaw]);
+        const { posts: pagePosts, meta } = await communityApi.fetchPosts({
+          page,
+          per_page: 20,
+          q: filters.q,
+          category: filters.category,
+          resolution: filters.resolution ?? 'all',
+        });
 
-  const posts: CommunityPost[] = useMemo(() => {
-    const parsed = parseList<CommunityPost>(postsRaw);
-    if (parsed == null) return SEED_COMMUNITY_POSTS;
-    return parsed;
-  }, [postsRaw]);
-
-  const comments: CommunityComment[] = useMemo(() => {
-    const parsed = parseList<CommunityComment>(commentsRaw);
-    if (parsed == null) return SEED_COMMUNITY_COMMENTS;
-    return parsed;
-  }, [commentsRaw]);
-
-  const setPosts = useCallback(
-    (next: CommunityPost[]) => {
-      setPostsRaw(JSON.stringify(next));
+        mergePostsIntoCache(pagePosts);
+        setPosts((prev) => (append ? [...prev, ...pagePosts] : pagePosts));
+        setPostsPage(meta.current_page);
+        setPostsLastPage(meta.last_page);
+        setPostsTotal(meta.total);
+      } catch (e) {
+        const message = e instanceof ApiError ? e.message : 'Could not load community posts.';
+        setError(message);
+        if (!append) {
+          setPosts([]);
+        }
+      } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
     },
-    [setPostsRaw],
+    [browseFilters, mergePostsIntoCache],
   );
 
-  const setComments = useCallback(
-    (next: CommunityComment[]) => {
-      setCommentsRaw(JSON.stringify(next));
+  const refreshPosts = useCallback(async () => {
+    await loadPage(1, false);
+  }, [loadPage]);
+
+  const loadMorePosts = useCallback(async () => {
+    if (isLoadingMore || postsPage >= postsLastPage) return;
+    await loadPage(postsPage + 1, true);
+  }, [isLoadingMore, loadPage, postsLastPage, postsPage]);
+
+  const setBrowseFilters = useCallback(
+    (filters: PostBrowseFilters) => {
+      setBrowseFiltersState(filters);
+      void loadPage(1, false, filters);
     },
-    [setCommentsRaw],
+    [loadPage],
   );
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- bootstrap community feed from API
+    void loadPage(1, false, browseFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only initial fetch
+  }, []);
 
   const createPost = useCallback(
-    (input: CreatePostInput) => {
-      const id = `post-${Date.now()}`;
-      const next: CommunityPost = {
-        id,
-        authorId: input.authorId,
-        authorName: input.authorName,
-        title: input.title.trim(),
-        body: input.body.trim(),
+    async (input: CreatePostInput) => {
+      if (!session) {
+        throw new ApiError('Sign in required', 401);
+      }
+
+      let image_url: string | undefined;
+      if (input.imageUri) {
+        if (input.imageUri.startsWith('http://') || input.imageUri.startsWith('https://')) {
+          image_url = input.imageUri;
+        } else {
+          image_url = await communityApi.uploadPostImage(session, input.imageUri);
+        }
+      }
+
+      const created = await communityApi.createPost(session, {
+        title: input.title,
+        body: input.body,
         category: input.category,
-        imageUri: input.imageUri,
-        likes: [],
-        createdAt: nowISO(),
-      };
-      setPosts([next, ...posts]);
-      return id;
+        image_url,
+      });
+
+      mergePostsIntoCache([created]);
+      setPosts((prev) => [created, ...prev]);
+      setPostsTotal((t) => t + 1);
+
+      return created.id;
     },
-    [posts, setPosts],
+    [mergePostsIntoCache, session],
   );
 
   const addComment = useCallback(
-    (input: AddCommentInput) => {
-      const next: CommunityComment = {
-        id: `comment-${Date.now()}`,
-        postId: input.postId,
-        authorId: input.authorId,
-        authorName: input.authorName,
-        body: input.body.trim(),
-        createdAt: nowISO(),
-      };
-      setComments([...comments, next]);
-    },
-    [comments, setComments],
-  );
+    async (input: AddCommentInput) => {
+      if (!session) {
+        throw new ApiError('Sign in required', 401);
+      }
 
-  const toggleLike = useCallback(
-    (postId: string, userId: string) => {
-      setPosts(
-        posts.map((post) => {
-          if (post.id !== postId) return post;
-          const liked = post.likes.includes(userId);
-          return {
-            ...post,
-            likes: liked ? post.likes.filter((id) => id !== userId) : [...post.likes, userId],
-          };
-        }),
+      const created = await communityApi.addPostComment(session, input.postId, input.body.trim());
+
+      setCommentsByPost((prev) => {
+        const list = prev[input.postId] ?? [];
+        return { ...prev, [input.postId]: [...list, created] };
+      });
+
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === input.postId
+            ? { ...post, commentCount: (post.commentCount ?? 0) + 1 }
+            : post,
+        ),
       );
+      setPostCache((prev) => {
+        const post = prev[input.postId];
+        if (!post) return prev;
+        return {
+          ...prev,
+          [input.postId]: { ...post, commentCount: (post.commentCount ?? 0) + 1 },
+        };
+      });
     },
-    [posts, setPosts],
+    [session],
   );
 
   const acceptAnswer = useCallback(
-    (postId: string, commentId: string, authorId: string) => {
-      setPosts(
-        posts.map((post) => {
-          if (post.id !== postId || post.authorId !== authorId) return post;
-          return { ...post, acceptedAnswerId: commentId };
-        }),
-      );
+    async (postId: string, commentId: string, authorId: string) => {
+      if (!session) return false;
+
+      const post = postCache[postId] ?? posts.find((p) => p.id === postId);
+      if (!post || post.authorId !== authorId) return false;
+
+      try {
+        const updated = await communityApi.acceptPostComment(session, postId, commentId);
+        mergePostsIntoCache([updated]);
+        setPosts((prev) => prev.map((item) => (item.id === postId ? updated : item)));
+        return true;
+      } catch {
+        return false;
+      }
     },
-    [posts, setPosts],
+    [mergePostsIntoCache, postCache, posts, session],
   );
 
   const reportPost = useCallback(
-    (postId: string) => {
-      setPosts(posts.map((post) => (post.id === postId ? { ...post, reported: true } : post)));
+    async (postId: string) => {
+      if (!session) return;
+
+      try {
+        await communityApi.reportPostApi(session, postId);
+        const patch = (post: CommunityPost) =>
+          post.id === postId ? { ...post, reported: true } : post;
+        setPosts((prev) => prev.map(patch));
+        setPostCache((prev) => {
+          const post = prev[postId];
+          if (!post) return prev;
+          return { ...prev, [postId]: { ...post, reported: true } };
+        });
+      } catch {
+        // ignore
+      }
     },
-    [posts, setPosts],
+    [session],
   );
 
   const getCommentsForPost = useCallback(
-    (postId: string) =>
-      comments
-        .filter((comment) => comment.postId === postId)
-        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
-    [comments],
+    (postId: string) => {
+      const list = commentsByPost[postId] ?? [];
+      return [...list].sort(
+        (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+      );
+    },
+    [commentsByPost],
   );
 
-  return (
-    <CommunityContext.Provider
-      value={{
-        posts,
-        comments,
-        isLoading,
-        createPost,
-        addComment,
-        toggleLike,
-        acceptAnswer,
-        reportPost,
-        getCommentsForPost,
-      }}>
-      {children}
-    </CommunityContext.Provider>
+  const ensureCommentsLoaded = useCallback(async (postId: string) => {
+    try {
+      const comments = await communityApi.fetchPostComments(postId);
+      setCommentsByPost((prev) => ({ ...prev, [postId]: comments }));
+      return comments;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const getPost = useCallback(
+    (id: string) => postCache[id] ?? posts.find((item) => item.id === id),
+    [postCache, posts],
   );
+
+  const fetchPostById = useCallback(
+    async (id: string) => {
+      try {
+        const post = await communityApi.fetchPost(id);
+        mergePostsIntoCache([post]);
+        return post;
+      } catch {
+        return undefined;
+      }
+    },
+    [mergePostsIntoCache],
+  );
+
+  const value = useMemo(
+    () => ({
+      posts,
+      isLoading,
+      isLoadingMore,
+      error,
+      postsTotal,
+      postsPage,
+      postsLastPage,
+      browseFilters,
+      setBrowseFilters,
+      refreshPosts,
+      loadMorePosts,
+      createPost,
+      addComment,
+      acceptAnswer,
+      reportPost,
+      getCommentsForPost,
+      ensureCommentsLoaded,
+      getPost,
+      fetchPostById,
+    }),
+    [
+      acceptAnswer,
+      addComment,
+      browseFilters,
+      createPost,
+      ensureCommentsLoaded,
+      error,
+      fetchPostById,
+      getCommentsForPost,
+      getPost,
+      isLoading,
+      isLoadingMore,
+      loadMorePosts,
+      posts,
+      postsLastPage,
+      postsPage,
+      postsTotal,
+      refreshPosts,
+      reportPost,
+      setBrowseFilters,
+    ],
+  );
+
+  return <CommunityContext.Provider value={value}>{children}</CommunityContext.Provider>;
 }

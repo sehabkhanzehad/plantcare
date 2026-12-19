@@ -4,20 +4,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   type PropsWithChildren,
 } from 'react';
 
-import {
-  PLANTCARE_STORE_ID,
-  PLANTCARE_STORE_NAME,
-  SEED_MARKETPLACE_LISTINGS,
-  SEED_MARKETPLACE_ORDERS,
-  type ListingCategory,
-  type MarketplaceListing,
-  type MarketplaceOrder,
-  type SellerType,
-} from '@/constants/mock-marketplace';
-import { useStorageState } from '@/hooks/use-storage-state';
+import { PLANTCARE_STORE_ID } from '@/types/marketplace';
+import { useSession } from '@/context/auth';
+import { ApiError } from '@/lib/api-client';
+import * as shopApi from '@/services/shop-api';
+
+import type {
+  ListingCategory,
+  MarketplaceListing,
+  MarketplaceOrder,
+  SellerType,
+} from '@/types/marketplace';
 
 export type {
   ListingCategory,
@@ -27,7 +28,7 @@ export type {
   MarketplaceListing,
   MarketplaceOrder,
   SellerType,
-} from '@/constants/mock-marketplace';
+} from '@/types/marketplace';
 
 export type CreateListingInput = {
   title: string;
@@ -68,43 +69,38 @@ export type PurchaseBuyer = {
 
 export type PurchaseResult = { ok: true; orderId: string } | { ok: false; error: string };
 
+export type BrowseFilters = {
+  q?: string;
+  category?: ListingCategory | 'All';
+  seller?: 'all' | 'store' | 'users';
+};
+
 type MarketplaceContextValue = {
   listings: MarketplaceListing[];
   orders: MarketplaceOrder[];
   isLoading: boolean;
-  createListing: (input: CreateListingInput) => string;
-  updateListing: (id: string, input: UpdateListingInput, actorId: string, isAdmin: boolean) => boolean;
-  removeListing: (id: string, actorId: string, isAdmin: boolean) => boolean;
-  purchaseListing: (listingId: string, buyer: PurchaseBuyer) => PurchaseResult;
+  isLoadingMore: boolean;
+  error: string | null;
+  listingsTotal: number;
+  listingsPage: number;
+  listingsLastPage: number;
+  browseFilters: BrowseFilters;
+  setBrowseFilters: (filters: BrowseFilters) => void;
+  refreshListings: () => Promise<void>;
+  loadMoreListings: () => Promise<void>;
+  createListing: (input: CreateListingInput) => Promise<string>;
+  updateListing: (id: string, input: UpdateListingInput, actorId: string, isAdmin: boolean) => Promise<boolean>;
+  removeListing: (id: string, actorId: string, isAdmin: boolean) => Promise<boolean>;
+  purchaseListing: (listingId: string, buyer: PurchaseBuyer) => Promise<PurchaseResult>;
   getListing: (id: string) => MarketplaceListing | undefined;
+  fetchListingById: (id: string) => Promise<MarketplaceListing | undefined>;
   getOrdersForBuyer: (buyerId: string) => MarketplaceOrder[];
   getListingsForSeller: (sellerId: string) => MarketplaceListing[];
+  refreshOrders: () => Promise<void>;
+  refreshMyListings: () => Promise<void>;
 };
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
-
-const LISTINGS_KEY = 'plantcare_marketplace_listings';
-const ORDERS_KEY = 'plantcare_marketplace_orders';
-
-function nowISO() {
-  return new Date().toISOString();
-}
-
-function parseList<T>(raw: string | null): T[] | null {
-  if (raw == null) return null;
-  try {
-    return JSON.parse(raw) as T[];
-  } catch {
-    return [];
-  }
-}
-
-function canManageListing(listing: MarketplaceListing, actorId: string, isAdmin: boolean) {
-  if (listing.sellerType === 'store') {
-    return isAdmin;
-  }
-  return listing.sellerId === actorId;
-}
 
 export function useMarketplace() {
   const value = useContext(MarketplaceContext);
@@ -115,164 +111,259 @@ export function useMarketplace() {
 }
 
 export function MarketplaceProvider({ children }: PropsWithChildren) {
-  const [[isListingsLoading, listingsRaw], setListingsRaw] = useStorageState(LISTINGS_KEY);
-  const [[isOrdersLoading, ordersRaw], setOrdersRaw] = useStorageState(ORDERS_KEY);
+  const { session } = useSession();
+  const [listings, setListings] = useState<MarketplaceListing[]>([]);
+  const [listingCache, setListingCache] = useState<Record<string, MarketplaceListing>>({});
+  const [orders, setOrders] = useState<MarketplaceOrder[]>([]);
+  const [myListings, setMyListings] = useState<MarketplaceListing[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [listingsPage, setListingsPage] = useState(1);
+  const [listingsLastPage, setListingsLastPage] = useState(1);
+  const [listingsTotal, setListingsTotal] = useState(0);
+  const [browseFilters, setBrowseFiltersState] = useState<BrowseFilters>({
+    category: 'All',
+    seller: 'all',
+  });
 
-  const isLoading = isListingsLoading || isOrdersLoading;
+  const mergeIntoCache = useCallback((items: MarketplaceListing[]) => {
+    setListingCache((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        next[item.id] = item;
+      }
+      return next;
+    });
+  }, []);
 
-  useEffect(() => {
-    if (isListingsLoading) return;
-    if (listingsRaw == null) {
-      setListingsRaw(JSON.stringify(SEED_MARKETPLACE_LISTINGS));
-    }
-  }, [isListingsLoading, listingsRaw, setListingsRaw]);
+  const loadPage = useCallback(
+    async (page: number, append: boolean, filters: BrowseFilters = browseFilters) => {
+      try {
+        if (append) {
+          setIsLoadingMore(true);
+        } else {
+          setIsLoading(true);
+        }
+        setError(null);
 
-  useEffect(() => {
-    if (isOrdersLoading) return;
-    if (ordersRaw == null) {
-      setOrdersRaw(JSON.stringify(SEED_MARKETPLACE_ORDERS));
-    }
-  }, [isOrdersLoading, ordersRaw, setOrdersRaw]);
+        const { listings: pageListings, meta } = await shopApi.fetchListings({
+          page,
+          per_page: 24,
+          q: filters.q,
+          category: filters.category,
+          seller: filters.seller,
+        });
 
-  const listings: MarketplaceListing[] = useMemo(() => {
-    const parsed = parseList<MarketplaceListing>(listingsRaw);
-    if (parsed == null) return SEED_MARKETPLACE_LISTINGS;
-    return parsed;
-  }, [listingsRaw]);
-
-  const orders: MarketplaceOrder[] = useMemo(() => {
-    const parsed = parseList<MarketplaceOrder>(ordersRaw);
-    if (parsed == null) return SEED_MARKETPLACE_ORDERS;
-    return parsed;
-  }, [ordersRaw]);
-
-  const setListings = useCallback(
-    (next: MarketplaceListing[]) => {
-      setListingsRaw(JSON.stringify(next));
+        mergeIntoCache(pageListings);
+        setListings((prev) => (append ? [...prev, ...pageListings] : pageListings));
+        setListingsPage(meta.current_page);
+        setListingsLastPage(meta.last_page);
+        setListingsTotal(meta.total);
+      } catch (e) {
+        const message = e instanceof ApiError ? e.message : 'Could not load shop listings.';
+        setError(message);
+        if (!append) {
+          setListings([]);
+        }
+      } finally {
+        setIsLoading(false);
+        setIsLoadingMore(false);
+      }
     },
-    [setListingsRaw],
+    [browseFilters.category, browseFilters.q, browseFilters.seller, mergeIntoCache],
   );
 
-  const setOrders = useCallback(
-    (next: MarketplaceOrder[]) => {
-      setOrdersRaw(JSON.stringify(next));
+  const refreshListings = useCallback(async () => {
+    await loadPage(1, false);
+  }, [loadPage]);
+
+  const loadMoreListings = useCallback(async () => {
+    if (isLoadingMore || listingsPage >= listingsLastPage) return;
+    await loadPage(listingsPage + 1, true);
+  }, [isLoadingMore, listingsLastPage, listingsPage, loadPage]);
+
+  const setBrowseFilters = useCallback(
+    (filters: BrowseFilters) => {
+      setBrowseFiltersState(filters);
+      void loadPage(1, false, filters);
     },
-    [setOrdersRaw],
+    [loadPage],
   );
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- bootstrap shop catalog from API
+    void loadPage(1, false, browseFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only initial fetch
+  }, []);
+
+  const refreshOrders = useCallback(async () => {
+    if (!session) {
+      setOrders([]);
+      return;
+    }
+    try {
+      const next = await shopApi.fetchMyOrders(session);
+      setOrders(next);
+    } catch {
+      setOrders([]);
+    }
+  }, [session]);
+
+  const refreshMyListings = useCallback(async () => {
+    if (!session) {
+      setMyListings([]);
+      return;
+    }
+    try {
+      const next = await shopApi.fetchMyListings(session);
+      setMyListings(next);
+      mergeIntoCache(next);
+    } catch {
+      setMyListings([]);
+    }
+  }, [mergeIntoCache, session]);
+
 
   const createListing = useCallback(
-    (input: CreateListingInput) => {
-      const id = `listing-${Date.now()}`;
-      const quantity = input.quantity ?? 1;
-      const next: MarketplaceListing = {
-        id,
-        title: input.title.trim(),
-        description: input.description.trim(),
+    async (input: CreateListingInput) => {
+      if (!session) {
+        throw new ApiError('Sign in required', 401);
+      }
+
+      const image_urls: string[] = [];
+      for (const uri of input.imageUris) {
+        if (uri.startsWith('http://') || uri.startsWith('https://')) {
+          image_urls.push(uri);
+        } else {
+          image_urls.push(await shopApi.uploadListingImage(session, uri));
+        }
+      }
+
+      const created = await shopApi.createListing(session, {
+        title: input.title,
+        description: input.description,
         price: input.price,
-        currency: input.currency ?? 'BDT',
+        currency: input.currency,
         category: input.category,
         condition: input.condition,
-        imageUris: input.imageUris,
-        sellerId: input.isOfficialStore ? PLANTCARE_STORE_ID : input.sellerId,
-        sellerName: input.isOfficialStore ? PLANTCARE_STORE_NAME : input.sellerName,
-        sellerType: input.isOfficialStore ? 'store' : input.sellerType,
-        isOfficialStore: input.isOfficialStore,
-        plantId: input.plantId,
-        quantity,
-        status: 'active',
-        createdAt: nowISO(),
-        updatedAt: nowISO(),
-      };
-      setListings([next, ...listings]);
-      return id;
+        quantity: input.quantity,
+        image_urls,
+        plant_id: input.plantId,
+        is_official_store: input.isOfficialStore,
+      });
+
+      mergeIntoCache([created]);
+      setListings((prev) => [created, ...prev]);
+      setListingsTotal((t) => t + 1);
+      await refreshMyListings();
+
+      return created.id;
     },
-    [listings, setListings],
+    [mergeIntoCache, refreshMyListings, session],
   );
 
   const updateListing = useCallback(
-    (id: string, input: UpdateListingInput, actorId: string, isAdmin: boolean) => {
-      const listing = listings.find((item) => item.id === id);
-      if (!listing || !canManageListing(listing, actorId, isAdmin)) return false;
+    async (id: string, input: UpdateListingInput, _actorId: string, _isAdmin: boolean) => {
+      if (!session) return false;
 
-      setListings(
-        listings.map((item) => {
-          if (item.id !== id) return item;
-          return {
-            ...item,
-            ...input,
-            title: input.title?.trim() ?? item.title,
-            description: input.description?.trim() ?? item.description,
-            updatedAt: nowISO(),
-          };
-        }),
-      );
-      return true;
+      try {
+        let image_urls: string[] | undefined;
+        if (input.imageUris) {
+          image_urls = [];
+          for (const uri of input.imageUris) {
+            if (uri.startsWith('http://') || uri.startsWith('https://')) {
+              image_urls.push(uri);
+            } else {
+              image_urls.push(await shopApi.uploadListingImage(session, uri));
+            }
+          }
+        }
+
+        const updated = await shopApi.updateListing(session, id, {
+          title: input.title,
+          description: input.description,
+          price: input.price,
+          currency: input.currency,
+          category: input.category,
+          condition: input.condition,
+          quantity: input.quantity,
+          status: input.status,
+          image_urls,
+        });
+
+        mergeIntoCache([updated]);
+        setListings((prev) => prev.map((item) => (item.id === id ? updated : item)));
+        await refreshMyListings();
+
+        return true;
+      } catch {
+        return false;
+      }
     },
-    [listings, setListings],
+    [mergeIntoCache, refreshMyListings, session],
   );
 
   const removeListing = useCallback(
-    (id: string, actorId: string, isAdmin: boolean) => {
-      const listing = listings.find((item) => item.id === id);
-      if (!listing || !canManageListing(listing, actorId, isAdmin)) return false;
-      setListings(
-        listings.map((item) =>
-          item.id === id ? { ...item, status: 'removed', updatedAt: nowISO() } : item,
-        ),
-      );
-      return true;
+    async (id: string, _actorId: string, _isAdmin: boolean) => {
+      if (!session) return false;
+
+      try {
+        await shopApi.removeListing(session, id);
+        setListings((prev) => prev.filter((item) => item.id !== id));
+        setListingsTotal((t) => Math.max(0, t - 1));
+        await refreshMyListings();
+
+        return true;
+      } catch {
+        return false;
+      }
     },
-    [listings, setListings],
+    [refreshMyListings, session],
   );
 
   const purchaseListing = useCallback(
-    (listingId: string, buyer: PurchaseBuyer): PurchaseResult => {
-      const listing = listings.find((item) => item.id === listingId);
-      if (!listing) return { ok: false, error: 'Listing not found.' };
-      if (listing.status !== 'active') return { ok: false, error: 'This listing is no longer available.' };
-      if (listing.quantity < 1) return { ok: false, error: 'Out of stock.' };
-      if (listing.sellerId === buyer.id && listing.sellerType === 'user') {
-        return { ok: false, error: 'You cannot buy your own listing.' };
-      }
-      if (listing.isOfficialStore && buyer.id === PLANTCARE_STORE_ID) {
-        return { ok: false, error: 'Store cannot purchase its own inventory.' };
+    async (listingId: string, buyer: PurchaseBuyer): Promise<PurchaseResult> => {
+      if (!session) {
+        return { ok: false, error: 'Sign in required.' };
       }
 
-      const orderId = `order-${Date.now()}`;
-      const order: MarketplaceOrder = {
-        id: orderId,
-        listingId: listing.id,
-        title: listing.title,
-        price: listing.price,
-        currency: listing.currency,
-        imageUri: listing.imageUris[0],
-        sellerName: listing.sellerName,
-        buyerId: buyer.id,
-        buyerName: buyer.name,
-        buyerEmail: buyer.email,
-        status: 'placed',
-        placedAt: nowISO(),
-      };
+      try {
+        const result = await shopApi.purchaseListingApi(session, listingId);
+        const refreshed = await shopApi.fetchListing(listingId);
+        mergeIntoCache([refreshed]);
+        setListings((prev) => prev.map((item) => (item.id === listingId ? refreshed : item)));
+        await refreshOrders();
 
-      const nextQuantity = listing.quantity - 1;
-      setListings(
-        listings.map((item) => {
-          if (item.id !== listingId) return item;
-          return {
-            ...item,
-            quantity: nextQuantity,
-            status: nextQuantity <= 0 ? 'sold' : item.status,
-            updatedAt: nowISO(),
-          };
-        }),
-      );
-      setOrders([order, ...orders]);
-      return { ok: true, orderId };
+        void buyer;
+
+        return { ok: true, orderId: result.orderId };
+      } catch (e) {
+        const message = e instanceof ApiError ? e.message : 'Could not complete purchase.';
+
+        return { ok: false, error: message };
+      }
     },
-    [listings, orders, setListings, setOrders],
+    [mergeIntoCache, refreshOrders, session],
   );
 
-  const getListing = useCallback((id: string) => listings.find((item) => item.id === id), [listings]);
+  const getListing = useCallback(
+    (id: string) => listingCache[id] ?? listings.find((item) => item.id === id),
+    [listingCache, listings],
+  );
+
+  const fetchListingById = useCallback(
+    async (id: string) => {
+      try {
+        const listing = await shopApi.fetchListing(id);
+        mergeIntoCache([listing]);
+        return listing;
+      } catch {
+        return undefined;
+      }
+    },
+    [mergeIntoCache],
+  );
 
   const getOrdersForBuyer = useCallback(
     (buyerId: string) =>
@@ -283,33 +374,71 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
   );
 
   const getListingsForSeller = useCallback(
-    (sellerId: string) =>
-      listings
+    (sellerId: string) => {
+      const source = myListings.length > 0 ? myListings : listings;
+
+      return source
         .filter(
           (listing) =>
             listing.status !== 'removed' &&
             (listing.sellerId === sellerId ||
               (sellerId === PLANTCARE_STORE_ID && listing.isOfficialStore)),
         )
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-    [listings],
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    },
+    [listings, myListings],
   );
 
-  return (
-    <MarketplaceContext.Provider
-      value={{
-        listings,
-        orders,
-        isLoading,
-        createListing,
-        updateListing,
-        removeListing,
-        purchaseListing,
-        getListing,
-        getOrdersForBuyer,
-        getListingsForSeller,
-      }}>
-      {children}
-    </MarketplaceContext.Provider>
+  const value = useMemo(
+    () => ({
+      listings,
+      orders,
+      isLoading,
+      isLoadingMore,
+      error,
+      listingsTotal,
+      listingsPage,
+      listingsLastPage,
+      browseFilters,
+      setBrowseFilters,
+      refreshListings,
+      loadMoreListings,
+      createListing,
+      updateListing,
+      removeListing,
+      purchaseListing,
+      getListing,
+      fetchListingById,
+      getOrdersForBuyer,
+      getListingsForSeller,
+      refreshOrders,
+      refreshMyListings,
+    }),
+    [
+      browseFilters,
+      createListing,
+      error,
+      fetchListingById,
+      getListing,
+      getListingsForSeller,
+      getOrdersForBuyer,
+      isLoading,
+      isLoadingMore,
+      listings,
+      listingsLastPage,
+      listingsPage,
+      listingsTotal,
+      loadMoreListings,
+      orders,
+      purchaseListing,
+      refreshListings,
+      removeListing,
+      refreshMyListings,
+      refreshOrders,
+      setBrowseFilters,
+      updateListing,
+    ],
   );
+
+  return <MarketplaceContext.Provider value={value}>{children}</MarketplaceContext.Provider>;
 }

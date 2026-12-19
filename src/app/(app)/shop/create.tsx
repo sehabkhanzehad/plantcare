@@ -79,30 +79,39 @@ export default function CreateShopListingScreen() {
     }
   }
 
-  function onSubmit() {
+  async function onSubmit() {
     if (!user?.email) {
       Alert.alert('Sign in required', 'You need an account to sell.');
       return;
     }
+    if (!imageUri) {
+      Alert.alert('Photo required', 'Add at least one photo for your listing.');
+      return;
+    }
     if (!validate()) return;
     setLoading(true);
-    const qty = Math.max(1, parseInt(quantity, 10) || 1);
-    const id = createListing({
-      title,
-      description,
-      price: Number(price),
-      category,
-      condition,
-      imageUris: imageUri ? [imageUri] : [],
-      sellerId: user.email,
-      sellerName: user.name || user.email.split('@')[0],
-      sellerType: officialStore ? 'store' : 'user',
-      isOfficialStore: officialStore,
-      plantId: params.plantId ?? plant?.id,
-      quantity: qty,
-    });
-    setLoading(false);
-    router.replace({ pathname: '/shop/[id]', params: { id } });
+    try {
+      const qty = Math.max(1, parseInt(quantity, 10) || 1);
+      const id = await createListing({
+        title,
+        description,
+        price: Number(price),
+        category,
+        condition,
+        imageUris: [imageUri],
+        sellerId: user.email,
+        sellerName: user.name || user.email.split('@')[0],
+        sellerType: officialStore ? 'store' : 'user',
+        isOfficialStore: officialStore,
+        plantId: params.plantId ?? plant?.id,
+        quantity: qty,
+      });
+      router.replace({ pathname: '/shop/[id]', params: { id } });
+    } catch {
+      Alert.alert('Could not create listing', 'Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

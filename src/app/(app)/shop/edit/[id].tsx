@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -24,8 +24,16 @@ import { useTheme } from '@/hooks/use-theme';
 export default function EditShopListingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useSession();
-  const { listings } = useMarketplace();
-  const listing = listings.find((item) => item.id === id);
+  const { getListing, fetchListingById } = useMarketplace();
+  const [listing, setListing] = useState(() => getListing(id ?? ''));
+
+  useEffect(() => {
+    if (!id) return;
+    if (listing) return;
+    void fetchListingById(id).then((item) => {
+      if (item) setListing(item);
+    });
+  }, [fetchListingById, id, listing]);
 
   if (!listing || !user?.email) {
     return (
@@ -83,14 +91,14 @@ function EditListingForm({ listing, user }: { listing: MarketplaceListing; user:
     }
   }
 
-  function onSave() {
+  async function onSave() {
     const priceNum = Number(price);
     if (!title.trim() || !description.trim() || Number.isNaN(priceNum) || priceNum <= 0) {
       Alert.alert('Missing info', 'Check title, description, and price.');
       return;
     }
     setLoading(true);
-    const ok = updateListing(
+    const ok = await updateListing(
       listing.id,
       {
         title,
@@ -120,8 +128,11 @@ function EditListingForm({ listing, user }: { listing: MarketplaceListing; user:
         text: 'Remove',
         style: 'destructive',
         onPress: () => {
-          removeListing(listing.id, user.email, isAdmin);
-          router.replace({ pathname: '/community', params: { segment: 'shop' } });
+          void removeListing(listing.id, user.email, isAdmin).then((ok) => {
+            if (ok) {
+              router.replace({ pathname: '/community', params: { segment: 'shop' } });
+            }
+          });
         },
       },
     ]);

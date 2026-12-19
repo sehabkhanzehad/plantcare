@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { BadgeCheck, Plus, Search, ShoppingBag } from 'lucide-react-native';
 
@@ -12,7 +12,7 @@ import {
   LISTING_CATEGORIES,
   type ListingCategory,
   type MarketplaceListing,
-} from '@/constants/mock-marketplace';
+} from '@/types/marketplace';
 import { CardRadius, Spacing } from '@/constants/theme';
 import { useMarketplace } from '@/context/marketplace';
 import { useTheme } from '@/hooks/use-theme';
@@ -20,28 +20,43 @@ import { useTheme } from '@/hooks/use-theme';
 type SellerFilter = 'All' | 'Store' | 'Users';
 type CategoryFilter = 'All' | ListingCategory;
 
+function sellerToApi(filter: SellerFilter): 'all' | 'store' | 'users' {
+  if (filter === 'Store') return 'store';
+  if (filter === 'Users') return 'users';
+  return 'all';
+}
+
 export function ShopBrowsePanel() {
   const theme = useTheme();
-  const { listings } = useMarketplace();
+  const {
+    listings,
+    isLoading,
+    isLoadingMore,
+    error,
+    listingsTotal,
+    listingsPage,
+    listingsLastPage,
+    setBrowseFilters,
+    loadMoreListings,
+    refreshListings,
+  } = useMarketplace();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryFilter>('All');
   const [sellerFilter, setSellerFilter] = useState<SellerFilter>('All');
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return listings
-      .filter((listing) => listing.status === 'active')
-      .filter((listing) => {
-        if (category !== 'All' && listing.category !== category) return false;
-        if (sellerFilter === 'Store' && !listing.isOfficialStore) return false;
-        if (sellerFilter === 'Users' && listing.isOfficialStore) return false;
-        if (!q) return true;
-        return `${listing.title} ${listing.description} ${listing.sellerName} ${listing.category}`
-          .toLowerCase()
-          .includes(q);
-      })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [category, listings, query, sellerFilter]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setBrowseFilters({
+        q: query.trim() || undefined,
+        category,
+        seller: sellerToApi(sellerFilter),
+      });
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [category, query, sellerFilter, setBrowseFilters]);
+
+  const activeListings = listings.filter((l) => l.status === 'active');
 
   return (
     <View style={styles.wrap}>
@@ -49,7 +64,9 @@ export function ShopBrowsePanel() {
         <View style={styles.titleCopy}>
           <ThemedText style={styles.title}>Shop</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            Buy and sell plants with the community
+            {listingsTotal > 0
+              ? `${listingsTotal} listing${listingsTotal === 1 ? '' : 's'} · Buy and sell with the community`
+              : 'Buy and sell plants with the community'}
           </ThemedText>
         </View>
         <Pressable
@@ -110,8 +127,19 @@ export function ShopBrowsePanel() {
         })}
       </View>
 
+      {error ? (
+        <ThemedView type="backgroundElement" style={styles.empty}>
+          <ThemedText type="smallBold">{error}</ThemedText>
+          <Button title="Retry" onPress={() => void refreshListings()} />
+        </ThemedView>
+      ) : null}
+
+      {isLoading && activeListings.length === 0 ? (
+        <ActivityIndicator color={theme.primary} style={styles.loader} />
+      ) : null}
+
       <View style={styles.list}>
-        {filtered.length === 0 ? (
+        {!isLoading && activeListings.length === 0 ? (
           <ThemedView type="backgroundElement" style={styles.empty}>
             <ShoppingBag size={28} color={theme.textSecondary} strokeWidth={1.6} />
             <ThemedText type="smallBold">No listings found</ThemedText>
@@ -121,7 +149,7 @@ export function ShopBrowsePanel() {
             <Button title="Sell a plant" onPress={() => router.push('/shop/create')} />
           </ThemedView>
         ) : (
-          filtered.map((listing) => (
+          activeListings.map((listing) => (
             <ListingCard
               key={listing.id}
               listing={listing}
@@ -130,6 +158,15 @@ export function ShopBrowsePanel() {
           ))
         )}
       </View>
+
+      {listingsPage < listingsLastPage ? (
+        <Button
+          title={isLoadingMore ? 'Loading…' : 'Load more'}
+          variant="secondary"
+          loading={isLoadingMore}
+          onPress={() => void loadMoreListings()}
+        />
+      ) : null}
     </View>
   );
 }
@@ -240,6 +277,9 @@ const styles = StyleSheet.create({
   list: {
     gap: Spacing.three,
     paddingBottom: Spacing.four,
+  },
+  loader: {
+    marginVertical: Spacing.four,
   },
   empty: {
     borderRadius: CardRadius,
