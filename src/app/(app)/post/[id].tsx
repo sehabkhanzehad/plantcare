@@ -1,13 +1,13 @@
-import { useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, BadgeCheck, Flag, Heart } from 'lucide-react-native';
+import { ArrowLeft, BadgeCheck, Flag } from 'lucide-react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
-import { formatRelativeTime } from '@/constants/mock-community';
+import { formatRelativeTime } from '@/types/community';
 import { CardRadius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/auth';
 import { useCommunity } from '@/context/community';
@@ -18,19 +18,50 @@ export default function CommunityPostDetailScreen() {
   const theme = useTheme();
   const { user } = useSession();
   const {
-    posts,
+    getPost,
+    fetchPostById,
     getCommentsForPost,
-    toggleLike,
+    ensureCommentsLoaded,
     addComment,
     acceptAnswer,
     reportPost,
   } = useCommunity();
   const [answer, setAnswer] = useState('');
-  const post = posts.find((item) => item.id === id);
-  const comments = post ? getCommentsForPost(post.id) : [];
+  const [loadingPost, setLoadingPost] = useState(false);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const post = id ? getPost(id) : undefined;
+  const comments = id ? getCommentsForPost(id) : [];
   const userId = user?.email ?? '';
-  const liked = post ? post.likes.includes(userId) : false;
   const isOwner = !!post && !!userId && post.authorId === userId;
+
+  useEffect(() => {
+    if (!id) return;
+    if (!getPost(id)) {
+      setLoadingPost(true);
+      void fetchPostById(id).finally(() => setLoadingPost(false));
+    }
+    setLoadingComments(true);
+    void ensureCommentsLoaded(id).finally(() => setLoadingComments(false));
+  }, [ensureCommentsLoaded, fetchPostById, getPost, id]);
+
+  if (!id) {
+    return (
+      <Screen padded>
+        <ThemedText type="subtitle">Invalid post</ThemedText>
+        <Button title="Back to community" onPress={() => router.replace('/community')} />
+      </Screen>
+    );
+  }
+
+  if (!post && loadingPost) {
+    return (
+      <Screen padded>
+        <ActivityIndicator color={theme.primary} />
+      </Screen>
+    );
+  }
 
   if (!post) {
     return (
@@ -50,26 +81,33 @@ export default function CommunityPostDetailScreen() {
         text: 'Report',
         style: 'destructive',
         onPress: () => {
-          reportPost(currentPost.id);
+          void reportPost(currentPost.id);
           Alert.alert('Reported', 'Thanks — moderators can review this later.');
         },
       },
     ]);
   }
 
-  function onSubmitAnswer() {
+  async function onSubmitAnswer() {
     if (!user?.email) {
       Alert.alert('Sign in required', 'You need an account to reply.');
       return;
     }
     if (!answer.trim()) return;
-    addComment({
-      postId: currentPost.id,
-      authorId: user.email,
-      authorName: user.name || user.email.split('@')[0],
-      body: answer,
-    });
-    setAnswer('');
+    setSubmitting(true);
+    try {
+      await addComment({
+        postId: currentPost.id,
+        authorId: user.email,
+        authorName: user.name || user.email.split('@')[0],
+        body: answer,
+      });
+      setAnswer('');
+    } catch {
+      Alert.alert('Could not post', 'Try again in a moment.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -107,20 +145,11 @@ export default function CommunityPostDetailScreen() {
         {post.imageUri ? <Image source={{ uri: post.imageUri }} style={styles.image} /> : null}
 
         <View style={styles.actions}>
-          <Pressable
-            onPress={() => userId && toggleLike(post.id, userId)}
-            style={styles.likeButton}
-            accessibilityLabel={liked ? 'Unlike post' : 'Like post'}>
-            <Heart
-              size={18}
-              color={liked ? theme.danger : theme.textSecondary}
-              fill={liked ? theme.danger : 'transparent'}
-              strokeWidth={1.8}
-            />
-            <ThemedText type="small" themeColor="textSecondary">
-              {post.likes.length}
-            </ThemedText>
+          {/* Re-enable when likes API exists
+          <Pressable onPress={() => userId && toggleLike(post.id, userId)} ...>
+            <Heart ... />
           </Pressable>
+          */}
           {post.reported ? (
             <ThemedText type="small" style={{ color: theme.danger }}>
               Reported
@@ -141,8 +170,12 @@ export default function CommunityPostDetailScreen() {
         Answers ({comments.length})
       </ThemedText>
 
+      {loadingComments && comments.length === 0 ? (
+        <ActivityIndicator color={theme.primary} style={styles.commentsLoader} />
+      ) : null}
+
       <View style={styles.comments}>
-        {comments.length === 0 ? (
+        {comments.length === 0 && !loadingComments ? (
           <ThemedView type="backgroundElement" style={styles.empty}>
             <ThemedText type="small" themeColor="textSecondary">
               No answers yet. Share what has worked for you.
@@ -179,7 +212,7 @@ export default function CommunityPostDetailScreen() {
                   <Button
                     title="Accept answer"
                     variant="secondary"
-                    onPress={() => acceptAnswer(post.id, comment.id, userId)}
+                    onPress={() => void acceptAnswer(post.id, comment.id, userId)}
                     style={styles.acceptButton}
                   />
                 ) : null}
@@ -202,7 +235,7 @@ export default function CommunityPostDetailScreen() {
             { color: theme.text, borderColor: theme.border, backgroundColor: theme.background },
           ]}
         />
-        <Button title="Post answer" onPress={onSubmitAnswer} disabled={!answer.trim()} />
+        <Button title="Post answer" onPress={() => void onSubmitAnswer()} disabled={!answer.trim() || submitting} loading={submitting} />
       </ThemedView>
     </Screen>
   );
@@ -259,11 +292,6 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     marginTop: Spacing.two,
   },
-  likeButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   solved: {
     marginLeft: 'auto',
     flexDirection: 'row',
@@ -271,6 +299,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   sectionTitle: {
+    marginBottom: Spacing.two,
+  },
+  commentsLoader: {
     marginBottom: Spacing.two,
   },
   comments: {

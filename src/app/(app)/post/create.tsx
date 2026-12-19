@@ -8,7 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
-import { POST_CATEGORIES, type PostCategory } from '@/constants/mock-community';
+import { POST_CATEGORIES, type PostCategory } from '@/types/community';
 import { CardRadius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/auth';
 import { useCommunity } from '@/context/community';
@@ -50,23 +50,28 @@ export default function CreateCommunityPostScreen() {
     }
   }
 
-  function onSubmit() {
+  async function onSubmit() {
     if (!user?.email) {
       Alert.alert('Sign in required', 'You need an account to post.');
       return;
     }
     if (!validate()) return;
     setLoading(true);
-    const id = createPost({
-      authorId: user.email,
-      authorName: user.name || user.email.split('@')[0],
-      title,
-      body,
-      category,
-      imageUri,
-    });
-    setLoading(false);
-    router.replace({ pathname: '/post/[id]', params: { id } });
+    try {
+      const id = await createPost({
+        authorId: user.email,
+        authorName: user.name || user.email.split('@')[0],
+        title,
+        body,
+        category,
+        imageUri,
+      });
+      router.replace({ pathname: '/post/[id]', params: { id } });
+    } catch {
+      Alert.alert('Could not publish', 'Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

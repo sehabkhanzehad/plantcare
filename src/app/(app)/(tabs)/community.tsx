@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ShopBrowsePanel } from '@/components/shop-browse-panel';
-import { BadgeCheck, Bookmark, Heart, MessageCircle, Plus, Search } from 'lucide-react-native';
+import { BadgeCheck, MessageCircle, Plus, Search } from 'lucide-react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -13,48 +13,53 @@ import {
   POST_CATEGORIES,
   type CommunityPost,
   type PostCategory,
-} from '@/constants/mock-community';
+} from '@/types/community';
 import { CardRadius, Spacing } from '@/constants/theme';
-import { useCommunity } from '@/context/community';
-import { useBookmarkedPosts } from '@/hooks/use-bookmarked-posts';
+import { useCommunity, type PostBrowseFilters } from '@/context/community';
 import { useExploreSegment, type ExploreSegment } from '@/hooks/use-explore-segment';
 import { useTheme } from '@/hooks/use-theme';
 
 type FilterCategory = 'All' | PostCategory;
-type ResolutionFilter = 'All' | 'Solved' | 'Open' | 'Saved';
+type ResolutionFilter = 'All' | 'Solved' | 'Open';
+
+function resolutionToApi(filter: ResolutionFilter): PostBrowseFilters['resolution'] {
+  if (filter === 'Solved') return 'solved';
+  if (filter === 'Open') return 'open';
+  return 'all';
+}
+
 export default function CommunityScreen() {
   const theme = useTheme();
   const { segment } = useLocalSearchParams<{ segment?: string }>();
-  const { posts, comments } = useCommunity();
-  const { ids: bookmarkedIds, toggleBookmark, isBookmarked } = useBookmarkedPosts();
+  const {
+    posts,
+    isLoading,
+    isLoadingMore,
+    error,
+    postsTotal,
+    postsPage,
+    postsLastPage,
+    setBrowseFilters,
+    loadMorePosts,
+    refreshPosts,
+  } = useCommunity();
   const { segment: savedSegment, setSegment: setSavedSegment } = useExploreSegment();
   const explore: ExploreSegment = segment === 'shop' ? 'shop' : savedSegment;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterCategory>('All');
   const [resolution, setResolution] = useState<ResolutionFilter>('All');
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return posts
-      .filter((post) => {
-        const matchesCategory = filter === 'All' || post.category === filter;
-        const matchesResolution =
-          resolution === 'All' ||
-          (resolution === 'Solved' && !!post.acceptedAnswerId) ||
-          (resolution === 'Open' && !post.acceptedAnswerId) ||
-          (resolution === 'Saved' && bookmarkedIds.includes(post.id));
-        const matchesQuery =
-          !q ||
-          `${post.title} ${post.body} ${post.authorName} ${post.category}`
-            .toLowerCase()
-            .includes(q);
-        return matchesCategory && matchesResolution && matchesQuery;
-      })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [bookmarkedIds, filter, posts, query, resolution]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setBrowseFilters({
+        q: query.trim() || undefined,
+        category: filter,
+        resolution: resolutionToApi(resolution),
+      });
+    }, 300);
 
-  const commentCount = (postId: string) =>
-    comments.filter((comment) => comment.postId === postId).length;
+    return () => clearTimeout(timer);
+  }, [filter, query, resolution, setBrowseFilters]);
 
   return (
     <Screen scroll tabBarInset>
@@ -89,103 +94,126 @@ export default function CommunityScreen() {
       {explore === 'shop' ? (
         <ShopBrowsePanel />
       ) : (
-      <>
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <View style={styles.titleCopy}>
-            <ThemedText style={styles.title}>Community</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              Ask for help and share plant knowledge
-            </ThemedText>
+        <>
+          <View style={styles.header}>
+            <View style={styles.titleRow}>
+              <View style={styles.titleCopy}>
+                <ThemedText style={styles.title}>Community</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {postsTotal > 0
+                    ? `${postsTotal} post${postsTotal === 1 ? '' : 's'} · Ask for help and share plant knowledge`
+                    : 'Ask for help and share plant knowledge'}
+                </ThemedText>
+              </View>
+              <Pressable
+                accessibilityLabel="Create post"
+                onPress={() => router.push('/post/create')}
+                style={[styles.fab, { backgroundColor: theme.primary }]}>
+                <Plus size={22} color={theme.onPrimary} strokeWidth={2.2} />
+              </Pressable>
+            </View>
+
+            <View style={[styles.searchBar, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+              <Search size={18} color={theme.textSecondary} strokeWidth={1.8} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search posts"
+                placeholderTextColor={theme.textSecondary}
+                style={[styles.searchInput, { color: theme.text }]}
+              />
+            </View>
+
+            <View style={styles.filters}>
+              {(['All', 'Solved', 'Open'] as ResolutionFilter[]).map((item) => {
+                const active = resolution === item;
+                return (
+                  <Pressable
+                    key={item}
+                    onPress={() => setResolution(item)}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: active ? theme.text : theme.surface, borderColor: theme.border },
+                    ]}>
+                    <ThemedText type="small" style={{ color: active ? theme.onPrimary : theme.textSecondary }}>
+                      {item}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+              {/* Saved filter disabled until server bookmarks exist
+              <Pressable ...>Saved</Pressable>
+              */}
+            </View>
+
+            <View style={styles.filters}>
+              {(['All', ...POST_CATEGORIES] as FilterCategory[]).map((item) => {
+                const active = filter === item;
+                return (
+                  <Pressable
+                    key={item}
+                    onPress={() => setFilter(item)}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: active ? theme.primary : theme.surface, borderColor: theme.border },
+                    ]}>
+                    <ThemedText type="small" style={{ color: active ? theme.onPrimary : theme.textSecondary }}>
+                      {item}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-          <Pressable
-            accessibilityLabel="Create post"
-            onPress={() => router.push('/post/create')}
-            style={[styles.fab, { backgroundColor: theme.primary }]}>
-            <Plus size={22} color={theme.onPrimary} strokeWidth={2.2} />
-          </Pressable>
-        </View>
 
-        <View style={[styles.searchBar, { borderColor: theme.border, backgroundColor: theme.surface }]}>
-          <Search size={18} color={theme.textSecondary} strokeWidth={1.8} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search posts"
-            placeholderTextColor={theme.textSecondary}
-            style={[styles.searchInput, { color: theme.text }]}
-          />
-        </View>
+          {error ? (
+            <ThemedView type="backgroundElement" style={styles.empty}>
+              <ThemedText type="smallBold">Could not load posts</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {error}
+              </ThemedText>
+              <Button title="Retry" onPress={() => void refreshPosts()} />
+            </ThemedView>
+          ) : null}
 
-        <View style={styles.filters}>
-          {(['All', 'Solved', 'Open', 'Saved'] as ResolutionFilter[]).map((item) => {
-            const active = resolution === item;
-            return (
-              <Pressable
-                key={item}
-                onPress={() => setResolution(item)}
-                style={[
-                  styles.chip,
-                  { backgroundColor: active ? theme.text : theme.surface, borderColor: theme.border },
-                ]}>
-                <ThemedText type="small" style={{ color: active ? theme.onPrimary : theme.textSecondary }}>
-                  {item}
+          {isLoading && posts.length === 0 ? (
+            <ActivityIndicator color={theme.primary} style={styles.loader} />
+          ) : null}
+
+          <View style={styles.list}>
+            {!isLoading && posts.length === 0 ? (
+              <ThemedView type="backgroundElement" style={styles.empty}>
+                <ThemedText type="smallBold">No posts yet</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.emptyCopy}>
+                  Be the first to ask a plant question or share a tip.
                 </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
+                <Button title="Create post" onPress={() => router.push('/post/create')} />
+              </ThemedView>
+            ) : (
+              posts.map((post) => (
+                <PostCard
+                  key={post.id}
+                  post={post}
+                  commentCount={post.commentCount ?? 0}
+                  acceptedPreview={post.acceptedAnswerPreview}
+                  onPress={() =>
+                    router.push({ pathname: '/post/[id]', params: { id: post.id } })
+                  }
+                />
+              ))
+            )}
+          </View>
 
-        <View style={styles.filters}>
-          {(['All', ...POST_CATEGORIES] as FilterCategory[]).map((item) => {
-            const active = filter === item;
-            return (
-              <Pressable
-                key={item}
-                onPress={() => setFilter(item)}
-                style={[
-                  styles.chip,
-                  { backgroundColor: active ? theme.primary : theme.surface, borderColor: theme.border },
-                ]}>
-                <ThemedText type="small" style={{ color: active ? theme.onPrimary : theme.textSecondary }}>
-                  {item}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
-
-      <View style={styles.list}>
-        {filtered.length === 0 ? (
-          <ThemedView type="backgroundElement" style={styles.empty}>
-            <ThemedText type="smallBold">No posts yet</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.emptyCopy}>
-              Be the first to ask a plant question or share a tip.
-            </ThemedText>
-            <Button title="Create post" onPress={() => router.push('/post/create')} />
-          </ThemedView>
-        ) : (
-          filtered.map((post) => (
-            <PostCard
-              key={post.id}
-              post={post}
-              commentCount={commentCount(post.id)}
-              acceptedPreview={
-                post.acceptedAnswerId
-                  ? comments.find((c) => c.id === post.acceptedAnswerId)?.body
-                  : undefined
-              }
-              bookmarked={isBookmarked(post.id)}
-              onToggleBookmark={() => toggleBookmark(post.id)}
-              onPress={() =>
-                router.push({ pathname: '/post/[id]', params: { id: post.id } })
-              }
+          {postsPage < postsLastPage ? (
+            <Button
+              title={isLoadingMore ? 'Loading…' : 'Load more'}
+              variant="secondary"
+              onPress={() => void loadMorePosts()}
+              disabled={isLoadingMore}
+              style={styles.loadMore}
             />
-          ))
-        )}
-      </View>
-      </>
+          ) : null}
+        </>
       )}
     </Screen>
   );
@@ -195,15 +223,11 @@ function PostCard({
   post,
   commentCount,
   acceptedPreview,
-  bookmarked,
-  onToggleBookmark,
   onPress,
 }: {
   post: CommunityPost;
   commentCount: number;
   acceptedPreview?: string;
-  bookmarked: boolean;
-  onToggleBookmark: () => void;
   onPress: () => void;
 }) {
   const theme = useTheme();
@@ -250,12 +274,14 @@ function PostCard({
         {post.imageUri ? <Image source={{ uri: post.imageUri }} style={styles.cardImage} /> : null}
 
         <View style={styles.cardFooter}>
+          {/* Re-enable when likes API exists
           <View style={styles.stat}>
             <Heart size={16} color={theme.textSecondary} strokeWidth={1.8} />
             <ThemedText type="small" themeColor="textSecondary">
-              {post.likes.length}
+              {post.likes?.length ?? 0}
             </ThemedText>
           </View>
+          */}
           <View style={styles.stat}>
             <MessageCircle size={16} color={theme.textSecondary} strokeWidth={1.8} />
             <ThemedText type="small" themeColor="textSecondary">
@@ -270,14 +296,11 @@ function PostCard({
               </ThemedText>
             </View>
           ) : null}
+          {/* Re-enable bookmarks later
           <Pressable onPress={onToggleBookmark} hitSlop={8} accessibilityLabel="Bookmark post">
-            <Bookmark
-              size={16}
-              color={bookmarked ? theme.primary : theme.textSecondary}
-              fill={bookmarked ? theme.primary : 'transparent'}
-              strokeWidth={1.8}
-            />
+            <Bookmark ... />
           </Pressable>
+          */}
         </View>
       </ThemedView>
     </Pressable>
@@ -355,9 +378,16 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
     gap: Spacing.two,
     alignItems: 'flex-start',
+    marginBottom: Spacing.three,
   },
   emptyCopy: {
     marginBottom: Spacing.two,
+  },
+  loader: {
+    marginVertical: Spacing.four,
+  },
+  loadMore: {
+    marginBottom: Spacing.four,
   },
   card: {
     borderRadius: CardRadius,
