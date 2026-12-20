@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
 
@@ -17,6 +17,12 @@ import {
 } from '@/constants/plant-type-catalog';
 import { CardRadius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+
+const STEP_LABELS: Record<number, string> = {
+  1: 'Basics',
+  2: 'Environment',
+  3: 'Preferences',
+};
 
 export default function AddPlantScreen() {
   const { isLoading } = usePlants();
@@ -66,6 +72,7 @@ function PlantForm({ editId }: { editId?: string }) {
   const [step, setStep] = useState(1);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [customType, setCustomType] = useState(false);
+  const [step1Blocked, setStep1Blocked] = useState(false);
   const catalogMatches = useMemo(() => searchCatalog(catalogQuery), [catalogQuery]);
 
   function applyCatalog(entry: PlantTypeCatalogEntry) {
@@ -77,33 +84,11 @@ function PlantForm({ editId }: { editId?: string }) {
     setLight(entry.lightRequirement);
     setPetSafe(entry.petSafe);
     setCatalogQuery('');
+    setErrors((prev) => ({ ...prev, type: undefined }));
+    setStep1Blocked(false);
   }
 
-  useFocusEffect(
-    useCallback(() => {
-      if (editId) return;
-      setImageUri('');
-      setNickname('');
-      setLight('');
-      setLocation('');
-      setAge('');
-      setSoilType('');
-      setPotSize('');
-      setAcquisitionDate('');
-      setPetSafe(false);
-      setReminderEnabled(false);
-      setFertilizingFrequency('');
-      setName('');
-      setType('');
-      setFrequency('');
-      setNotes('');
-      setErrors({});
-      setLoading(false);
-      setStep(1);
-    }, [editId]),
-  );
-
-  function validate() {
+  function buildStep1Errors() {
     const next: typeof errors = {};
     if (!name.trim()) next.name = 'Plant name is required';
     if (!type.trim()) next.type = 'Plant type is required';
@@ -111,8 +96,28 @@ function PlantForm({ editId }: { editId?: string }) {
     else if (isNaN(Number(frequency)) || Number(frequency) < 1) {
       next.frequency = 'Enter a valid number of days';
     }
+    return next;
+  }
+
+  function validateStep1() {
+    const next = buildStep1Errors();
     setErrors(next);
     return Object.keys(next).length === 0;
+  }
+
+  function validate() {
+    return validateStep1();
+  }
+
+  function onContinue() {
+    if (step === 1) {
+      if (!validateStep1()) {
+        setStep1Blocked(true);
+        return;
+      }
+      setStep1Blocked(false);
+    }
+    setStep((s) => s + 1);
   }
 
   function onSubmit() {
@@ -154,11 +159,13 @@ function PlantForm({ editId }: { editId?: string }) {
   }
 
   return (
-    <Screen padded tabBarInset>
+    <Screen scroll padded tabBarInset>
       <View style={styles.header}>
         <ThemedText type="subtitle">{editId ? 'Edit plant' : 'Add a plant'}</ThemedText>
         <ThemedText type="default" themeColor="textSecondary">
-          {editId ? 'Update plant details' : `Step ${step} of 3 · Plant details`}
+          {editId
+            ? 'Update plant details'
+            : `Step ${step} of 3 · ${STEP_LABELS[step] ?? 'Plant details'}`}
         </ThemedText>
         {!editId ? (
           <View style={styles.progressRow}>
@@ -366,10 +373,22 @@ function PlantForm({ editId }: { editId?: string }) {
           numberOfLines={3}
         />
         </View> : null}
+        {step === 1 && step1Blocked ? (
+          <ThemedText type="small" style={{ color: theme.danger }}>
+            Complete name, plant type, and watering days to continue.
+          </ThemedText>
+        ) : null}
         <View style={styles.stepActions}>
-          {step > 1 ? <Button title="Back" variant="ghost" onPress={() => setStep(step - 1)} style={styles.stepButton} /> : null}
+          {step > 1 ? (
+            <Button
+              title="Back"
+              variant="ghost"
+              onPress={() => setStep((s) => s - 1)}
+              style={styles.stepButton}
+            />
+          ) : null}
           {step < 3 ? (
-            <Button title="Continue" onPress={() => { if (step === 1 && !validate()) return; setStep(step + 1); }} style={styles.stepButton} />
+            <Button title="Continue" onPress={onContinue} style={styles.stepButton} />
           ) : (
         <Button
           title={editId ? 'Save changes' : 'Add plant'}
