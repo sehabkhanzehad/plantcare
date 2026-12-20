@@ -1,4 +1,5 @@
 import { apiFetch, apiUpload } from '@/lib/api-client';
+import { reactNativeImageFormFile } from '@/lib/rn-image-upload';
 
 import type {
   ListingCategory,
@@ -63,12 +64,7 @@ export async function uploadListingImage(
   fileName = 'listing.jpg',
 ): Promise<string> {
   const form = new FormData();
-  const fileType = imageUri.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg';
-  form.append('image', {
-    uri: imageUri,
-    name: fileName,
-    type: fileType,
-  } as unknown as Blob);
+  form.append('image', reactNativeImageFormFile(imageUri, fileName));
 
   const result = await apiUpload<{ url: string }>('/listing-images', form, { token });
 
@@ -95,7 +91,11 @@ export async function createListing(
   const response = await apiFetch<SingleListingResponse>('/listings', {
     method: 'POST',
     token,
-    body: payload,
+    body: {
+      ...payload,
+      price: Math.round(payload.price),
+      plant_id: payload.plant_id?.trim() ? payload.plant_id : undefined,
+    },
   });
 
   return response.data;

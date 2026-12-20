@@ -241,15 +241,15 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
       }
 
       const created = await shopApi.createListing(session, {
-        title: input.title,
-        description: input.description,
-        price: input.price,
-        currency: input.currency,
+        title: input.title.trim(),
+        description: input.description.trim(),
+        price: Math.round(input.price),
+        currency: input.currency ?? 'BDT',
         category: input.category,
         condition: input.condition,
         quantity: input.quantity,
         image_urls,
-        plant_id: input.plantId,
+        plant_id: input.plantId?.trim() || undefined,
         is_official_store: input.isOfficialStore,
       });
 

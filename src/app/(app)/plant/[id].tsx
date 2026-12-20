@@ -97,12 +97,7 @@ export default function PlantDetailsScreen() {
             onPress={() =>
               router.push({
                 pathname: '/shop/create',
-                params: {
-                  plantId: plant.id,
-                  title: plant.name,
-                  type: plant.type,
-                  image: plant.image ?? '',
-                },
+                params: { plantId: plant.id },
               })
             }
             style={styles.actionButton}

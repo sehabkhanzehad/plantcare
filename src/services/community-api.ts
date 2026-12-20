@@ -1,4 +1,5 @@
 import { apiFetch, apiUpload } from '@/lib/api-client';
+import { reactNativeImageFormFile } from '@/lib/rn-image-upload';
 
 import type { CommunityComment, CommunityPost, PostCategory } from '@/types/community';
 
@@ -64,12 +65,7 @@ export async function uploadPostImage(
   fileName = 'post.jpg',
 ): Promise<string> {
   const form = new FormData();
-  const fileType = imageUri.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg';
-  form.append('image', {
-    uri: imageUri,
-    name: fileName,
-    type: fileType,
-  } as unknown as Blob);
+  form.append('image', reactNativeImageFormFile(imageUri, fileName));
 
   const result = await apiUpload<{ url: string }>('/post-images', form, { token });
 

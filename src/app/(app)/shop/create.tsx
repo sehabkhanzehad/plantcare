@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -20,6 +20,7 @@ import { useSession } from '@/context/auth';
 import { useMarketplace } from '@/context/marketplace';
 import { usePlants } from '@/context/plants';
 import { useTheme } from '@/hooks/use-theme';
+import { ApiError } from '@/lib/api-client';
 
 export default function CreateShopListingScreen() {
   const theme = useTheme();
@@ -47,7 +48,18 @@ export default function CreateShopListingScreen() {
   const [category, setCategory] = useState<ListingCategory>('Indoor');
   const [condition, setCondition] = useState<ListingCondition>(isAdmin ? 'New' : 'Healthy');
   const [quantity, setQuantity] = useState(isAdmin ? '5' : '1');
-  const [imageUri, setImageUri] = useState<string | undefined>(params.image ?? plant?.image);
+  const [imageUri, setImageUri] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (!plant) {
+      return;
+    }
+    setTitle((prev) => (prev.trim() ? prev : plant.name));
+    setDescription((prev) =>
+      prev.trim() ? prev : `Selling my ${plant.type}. ${plant.notes ?? ''}`.trim(),
+    );
+    setImageUri((prev) => prev ?? plant.image);
+  }, [plant]);
   const [officialStore, setOfficialStore] = useState(isAdmin);
   const [errors, setErrors] = useState<{ title?: string; description?: string; price?: string }>({});
   const [loading, setLoading] = useState(false);
@@ -107,8 +119,12 @@ export default function CreateShopListingScreen() {
         quantity: qty,
       });
       router.replace({ pathname: '/shop/[id]', params: { id } });
-    } catch {
-      Alert.alert('Could not create listing', 'Check your connection and try again.');
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : 'Check your connection and try again.';
+      Alert.alert('Could not create listing', message);
     } finally {
       setLoading(false);
     }
