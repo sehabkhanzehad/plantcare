@@ -29,7 +29,7 @@ import { useSession } from '@/context/auth';
 import { usePlants } from '@/context/plants';
 import { CardRadius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { buildTodayTasks, dateKey, wateringStreak, weeklyCareTotal } from '@/lib/care';
+import { buildTodayTasks, calendarWeekCareTotal, dateKey, wateringStreak } from '@/lib/care';
 import { ensureNotificationPermissions } from '@/lib/care-notifications';
 
 const REMINDER_HOURS = [7, 8, 9, 12, 18, 20];
@@ -62,7 +62,7 @@ export default function ProfileScreen() {
     const streak = wateringStreak(careLogs);
     return {
       dueToday: buildTodayTasks(plants, today).length,
-      weekTotal: weeklyCareTotal(careLogs),
+      weekTotal: calendarWeekCareTotal(careLogs),
       streakDays: streak.current,
     };
   }, [plants, careLogs]);
@@ -149,7 +149,10 @@ export default function ProfileScreen() {
           <View style={[styles.statDivider, { backgroundColor: theme.border }]} />
           <Stat value={String(careStats.weekTotal)} label="This week" />
           <View style={[styles.statDivider, { backgroundColor: theme.border }]} />
-          <Stat value={`${careStats.streakDays}d`} label="Water streak" />
+          <Stat
+            value={careStats.streakDays > 0 ? String(careStats.streakDays) : '—'}
+            label="Day streak"
+          />
         </View>
       </View>
 
@@ -232,8 +235,15 @@ function Stat({ value, label }: { value: string; label: string }) {
   const theme = useTheme();
   return (
     <View style={styles.stat}>
-      <ThemedText style={[styles.statValue, { color: theme.text }]}>{value}</ThemedText>
-      <ThemedText style={[styles.statLabel, { color: theme.textSecondary }]}>{label}</ThemedText>
+      <ThemedText style={[styles.statValue, { color: theme.text }]} numberOfLines={1}>
+        {value}
+      </ThemedText>
+      <ThemedText
+        style={[styles.statLabel, { color: theme.textSecondary }]}
+        numberOfLines={2}
+        textAlign="center">
+        {label}
+      </ThemedText>
     </View>
   );
 }
@@ -479,8 +489,10 @@ const styles = StyleSheet.create({
   },
   stat: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     gap: 4,
+    paddingHorizontal: 2,
   },
   statDivider: {
     width: StyleSheet.hairlineWidth,
@@ -492,7 +504,9 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     fontFamily: 'Manrope_500Medium',
-    fontSize: 11,
+    fontSize: 10,
+    lineHeight: 13,
+    width: '100%',
   },
   sectionLabel: {
     fontFamily: 'Manrope_600SemiBold',

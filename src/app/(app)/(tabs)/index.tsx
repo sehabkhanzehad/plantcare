@@ -42,7 +42,7 @@ import {
   getCareTip,
   isCarePaused,
   wateringStreak,
-  weeklyCareTotal,
+  calendarWeekCareTotal,
   weeklyLogDelta,
   type CareTask,
 } from '@/lib/care';
@@ -87,7 +87,7 @@ export default function DashboardScreen() {
 
   const weekDelta = weeklyLogDelta(careLogs);
   const streak = wateringStreak(careLogs);
-  const weekTotal = weeklyCareTotal(careLogs);
+  const weekTotal = calendarWeekCareTotal(careLogs);
   const tip = getCareTip(plants);
   const pausedCount = plants.filter((p) => isCarePaused(p, today)).length;
 
@@ -145,7 +145,7 @@ export default function DashboardScreen() {
   const chartData = range === 'week' ? careWeek : careMonth;
   const chartMax = Math.max(...chartData.map((d) => d.count), 1);
   const rangeTotal = range === 'week' ? weekTotal : monthTotal;
-  const rangeLabel = range === 'week' ? 'tasks this week' : 'tasks this month';
+  const rangeLabel = range === 'week' ? 'tasks · this week' : 'tasks · this month';
 
   const recentGrowth = useMemo(() => {
     const cutoff = addDays(today, -14);
@@ -342,9 +342,9 @@ export default function DashboardScreen() {
               <ThemedText style={[styles.analyticsTitle, { color: theme.text }]}>
                 Care completed
               </ThemedText>
-              <View style={styles.analyticsValueRow}>
+              <View style={styles.analyticsValueBlock}>
                 <ThemedText style={[styles.analyticsValue, { color: theme.text }]}>{rangeTotal}</ThemedText>
-                <ThemedText style={[styles.analyticsSubtitle, { color: theme.textSecondary }]} numberOfLines={1}>
+                <ThemedText style={[styles.analyticsSubtitle, { color: theme.textSecondary }]}>
                   {rangeLabel}
                 </ThemedText>
               </View>
@@ -393,8 +393,10 @@ export default function DashboardScreen() {
           </View>
           <View style={[styles.streak, { backgroundColor: `${theme.statusAttention}14` }]}>
             <Flame size={18} color={theme.statusAttention} />
-            <ThemedText style={[styles.streakText, { color: theme.text }]}>
-              {streak.current}-day watering streak
+            <ThemedText style={[styles.streakText, { color: theme.text }]} numberOfLines={2}>
+              {streak.current > 0
+                ? `${streak.current}-day watering streak`
+                : 'Log watering to start a streak'}
             </ThemedText>
             <ThemedText style={[styles.best, { color: theme.statusAttention }]}>
               Best: {streak.best}
@@ -751,7 +753,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   segmentText: { fontFamily: 'Manrope_600SemiBold', fontSize: 10 },
-  analyticsValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 7, marginTop: 2 },
+  analyticsValueBlock: { marginTop: 2, gap: 2, flexShrink: 1, minWidth: 0 },
   analyticsValue: { fontFamily: 'Manrope_800ExtraBold', fontSize: 32, lineHeight: 38 },
   analyticsSubtitle: { fontFamily: 'Manrope_500Medium', fontSize: 12 },
   chart: { height: 110, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 12 },

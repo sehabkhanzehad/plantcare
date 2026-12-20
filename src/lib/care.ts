@@ -161,12 +161,31 @@ export function wateringStreak(careLogs: CareLog[]): { current: number; best: nu
   const today = dateKey(new Date());
   let current = 0;
   let cursor = today;
+  if (!wateredDays.has(cursor)) {
+    cursor = addDays(cursor, -1);
+  }
   while (wateredDays.has(cursor)) {
     current += 1;
     cursor = addDays(cursor, -1);
   }
 
   return { current, best };
+}
+
+/** Care actions logged since Monday of the current calendar week (through today). */
+export function calendarWeekCareTotal(careLogs: CareLog[], reference = new Date()): number {
+  const now = new Date(reference);
+  now.setHours(0, 0, 0, 0);
+  const mondayOffset = (now.getDay() + 6) % 7;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - mondayOffset);
+  const startKey = dateKey(monday);
+  const endKey = dateKey(now);
+
+  return careLogs.filter((log) => {
+    const day = log.completedAt.split('T')[0];
+    return day >= startKey && day <= endKey;
+  }).length;
 }
 
 export type WeeklyBar = { day: string; count: number; isToday: boolean };
