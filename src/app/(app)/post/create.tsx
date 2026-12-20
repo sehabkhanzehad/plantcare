@@ -13,6 +13,7 @@ import { CardRadius, Spacing } from '@/constants/theme';
 import { useSession } from '@/context/auth';
 import { useCommunity } from '@/context/community';
 import { useTheme } from '@/hooks/use-theme';
+import { ApiError } from '@/lib/api-client';
 
 export default function CreateCommunityPostScreen() {
   const theme = useTheme();
@@ -67,8 +68,10 @@ export default function CreateCommunityPostScreen() {
         imageUri,
       });
       router.replace({ pathname: '/post/[id]', params: { id } });
-    } catch {
-      Alert.alert('Could not publish', 'Check your connection and try again.');
+    } catch (error) {
+      const message =
+        error instanceof ApiError ? error.message : 'Check your connection and try again.';
+      Alert.alert('Could not publish', message);
     } finally {
       setLoading(false);
     }

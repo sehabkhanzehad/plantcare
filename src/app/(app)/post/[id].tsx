@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, BadgeCheck, Flag } from 'lucide-react-native';
@@ -36,15 +36,34 @@ export default function CommunityPostDetailScreen() {
   const userId = user?.email ?? '';
   const isOwner = !!post && !!userId && post.authorId === userId;
 
+  const hydratedPostIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!id) return;
-    if (!getPost(id)) {
-      setLoadingPost(true);
-      void fetchPostById(id).finally(() => setLoadingPost(false));
+    if (hydratedPostIdRef.current === id) return;
+    hydratedPostIdRef.current = id;
+
+    let active = true;
+
+    async function hydrate() {
+      if (!getPost(id)) {
+        setLoadingPost(true);
+        await fetchPostById(id);
+        if (active) setLoadingPost(false);
+      }
+      setLoadingComments(true);
+      await ensureCommentsLoaded(id);
+      if (active) setLoadingComments(false);
     }
-    setLoadingComments(true);
-    void ensureCommentsLoaded(id).finally(() => setLoadingComments(false));
-  }, [ensureCommentsLoaded, fetchPostById, getPost, id]);
+
+    void hydrate();
+
+    return () => {
+      active = false;
+    };
+    // Load once per post id; do not depend on getPost/fetchPostById identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
   if (!id) {
     return (

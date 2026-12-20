@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from 'react';
@@ -62,6 +63,14 @@ type CommunityContextValue = {
 
 const CommunityContext = createContext<CommunityContextValue | null>(null);
 
+function postFiltersEqual(a: PostBrowseFilters, b: PostBrowseFilters): boolean {
+  return (
+    a.q === b.q &&
+    a.category === b.category &&
+    (a.resolution ?? 'all') === (b.resolution ?? 'all')
+  );
+}
+
 export function useCommunity() {
   const value = useContext(CommunityContext);
   if (!value) {
@@ -85,6 +94,8 @@ export function CommunityProvider({ children }: PropsWithChildren) {
     category: 'All',
     resolution: 'all',
   });
+  const browseFiltersRef = useRef(browseFilters);
+  browseFiltersRef.current = browseFilters;
 
   const mergePostsIntoCache = useCallback((items: CommunityPost[]) => {
     setPostCache((prev) => {
@@ -97,7 +108,8 @@ export function CommunityProvider({ children }: PropsWithChildren) {
   }, []);
 
   const loadPage = useCallback(
-    async (page: number, append: boolean, filters: PostBrowseFilters = browseFilters) => {
+    async (page: number, append: boolean, filters?: PostBrowseFilters) => {
+      const activeFilters = filters ?? browseFiltersRef.current;
       try {
         if (append) {
           setIsLoadingMore(true);
@@ -109,9 +121,9 @@ export function CommunityProvider({ children }: PropsWithChildren) {
         const { posts: pagePosts, meta } = await communityApi.fetchPosts({
           page,
           per_page: 20,
-          q: filters.q,
-          category: filters.category,
-          resolution: filters.resolution ?? 'all',
+          q: activeFilters.q,
+          category: activeFilters.category,
+          resolution: activeFilters.resolution ?? 'all',
         });
 
         mergePostsIntoCache(pagePosts);
@@ -130,7 +142,7 @@ export function CommunityProvider({ children }: PropsWithChildren) {
         setIsLoadingMore(false);
       }
     },
-    [browseFilters, mergePostsIntoCache],
+    [mergePostsIntoCache],
   );
 
   const refreshPosts = useCallback(async () => {
@@ -144,6 +156,10 @@ export function CommunityProvider({ children }: PropsWithChildren) {
 
   const setBrowseFilters = useCallback(
     (filters: PostBrowseFilters) => {
+      if (postFiltersEqual(browseFiltersRef.current, filters)) {
+        return;
+      }
+      browseFiltersRef.current = filters;
       setBrowseFiltersState(filters);
       void loadPage(1, false, filters);
     },
@@ -152,7 +168,7 @@ export function CommunityProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- bootstrap community feed from API
-    void loadPage(1, false, browseFilters);
+    void loadPage(1, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only initial fetch
   }, []);
 

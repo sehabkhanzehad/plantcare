@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from 'react';
@@ -102,6 +103,10 @@ type MarketplaceContextValue = {
 
 const MarketplaceContext = createContext<MarketplaceContextValue | null>(null);
 
+function listingFiltersEqual(a: BrowseFilters, b: BrowseFilters): boolean {
+  return a.q === b.q && a.category === b.category && (a.seller ?? 'all') === (b.seller ?? 'all');
+}
+
 export function useMarketplace() {
   const value = useContext(MarketplaceContext);
   if (!value) {
@@ -126,6 +131,8 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
     category: 'All',
     seller: 'all',
   });
+  const browseFiltersRef = useRef(browseFilters);
+  browseFiltersRef.current = browseFilters;
 
   const mergeIntoCache = useCallback((items: MarketplaceListing[]) => {
     setListingCache((prev) => {
@@ -138,7 +145,8 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
   }, []);
 
   const loadPage = useCallback(
-    async (page: number, append: boolean, filters: BrowseFilters = browseFilters) => {
+    async (page: number, append: boolean, filters?: BrowseFilters) => {
+      const activeFilters = filters ?? browseFiltersRef.current;
       try {
         if (append) {
           setIsLoadingMore(true);
@@ -150,9 +158,9 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
         const { listings: pageListings, meta } = await shopApi.fetchListings({
           page,
           per_page: 24,
-          q: filters.q,
-          category: filters.category,
-          seller: filters.seller,
+          q: activeFilters.q,
+          category: activeFilters.category,
+          seller: activeFilters.seller,
         });
 
         mergeIntoCache(pageListings);
@@ -171,7 +179,7 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
         setIsLoadingMore(false);
       }
     },
-    [browseFilters.category, browseFilters.q, browseFilters.seller, mergeIntoCache],
+    [mergeIntoCache],
   );
 
   const refreshListings = useCallback(async () => {
@@ -185,6 +193,10 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
 
   const setBrowseFilters = useCallback(
     (filters: BrowseFilters) => {
+      if (listingFiltersEqual(browseFiltersRef.current, filters)) {
+        return;
+      }
+      browseFiltersRef.current = filters;
       setBrowseFiltersState(filters);
       void loadPage(1, false, filters);
     },
@@ -193,7 +205,7 @@ export function MarketplaceProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- bootstrap shop catalog from API
-    void loadPage(1, false, browseFilters);
+    void loadPage(1, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only initial fetch
   }, []);
 
