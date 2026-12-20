@@ -10,11 +10,21 @@ Expo (SDK 57) React Native app with Expo Router. Routes live under `src/app/`.
    npm install
    ```
 
-2. Start the dev server:
+2. Copy environment config and adjust if needed:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   `EXPO_PUBLIC_API_BASE_URL` defaults to the Forge API (`https://plantcare-backend.on-forge.com/api`). For a local Laravel server, use `http://localhost:8000/api` (or `http://10.0.2.2:8000/api` on Android emulator).
+
+3. Start the dev server (web: press `w` or `npx expo start --web`):
 
    ```bash
    npx expo start
    ```
+
+   Restart Expo after changing `.env` so the new API URL is picked up.
 
 3. Quality checks:
 
