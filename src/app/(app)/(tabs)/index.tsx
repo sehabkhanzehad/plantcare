@@ -20,13 +20,13 @@ import {
   ShoppingBag,
   ShoppingCart,
   Sparkles,
-  Sun,
-  Thermometer,
+  // Sun,
+  // Thermometer,
 } from 'lucide-react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 
 import { SectionHeader } from '@/components/ui/section-header';
-import { useGardenEnvironment } from '@/context/garden-environment';
+// import { useGardenEnvironment } from '@/context/garden-environment';
 import { useMarketplace } from '@/context/marketplace';
 import { useNotifications } from '@/context/notifications';
 import { usePlants } from '@/context/plants';
@@ -55,7 +55,7 @@ export default function DashboardScreen() {
   const theme = useTheme();
   const isDark = useResolvedColorScheme() === 'dark';
   const { plants, careLogs, growthEntries, waterPlant, logCare } = usePlants();
-  const { environment } = useGardenEnvironment();
+  // const { environment } = useGardenEnvironment();
   const { listingsTotal } = useMarketplace();
   const { unreadCount } = useNotifications();
   const { careChartRange: range, setCareChartRange: setRange } = useDashboardPrefs();
@@ -278,11 +278,13 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {/* Environment cards — hidden for now (temperature, humidity, light).
         <View style={styles.envRow}>
           <EnvCard icon={Thermometer} value={environment.temperatureValue} label={environment.zoneLabel} theme={theme} />
           <EnvCard icon={Droplets} value={environment.humidityValue} label="Humidity" theme={theme} />
           <EnvCard icon={Sun} value={environment.lightLabel} label="Light" theme={theme} />
         </View>
+        */}
 
         {activeListings > 0 ? (
           <>
@@ -508,7 +510,7 @@ function Pill({ text, accent, ink }: { text: string; accent: string; ink: string
   );
 }
 
-function EnvCard({
+/* function EnvCard({
   icon: Icon,
   value,
   label,
@@ -532,7 +534,7 @@ function EnvCard({
       </View>
     </View>
   );
-}
+} */
 
 function HealthRing({ score, accent, track }: { score: number; accent: string; track: string }) {
   const circumference = 2 * Math.PI * 48;
@@ -650,20 +652,20 @@ const styles = StyleSheet.create({
   },
   bodyScroll: { flex: 1 },
   bodyContent: { paddingBottom: BottomTabInset + Spacing.five },
-  envRow: { flexDirection: 'row', gap: 9, marginBottom: 12 },
-  envCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    paddingVertical: 15,
-    paddingHorizontal: 13,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  envCopy: { flex: 1, minWidth: 0 },
-  envValue: { fontFamily: 'Manrope_800ExtraBold', fontSize: 15, lineHeight: 19 },
-  envLabel: { fontFamily: 'Manrope_500Medium', fontSize: 10.5, marginTop: 1 },
+  // envRow: { flexDirection: 'row', gap: 9, marginBottom: 12 },
+  // envCard: {
+  //   flex: 1,
+  //   flexDirection: 'row',
+  //   alignItems: 'center',
+  //   gap: 9,
+  //   paddingVertical: 15,
+  //   paddingHorizontal: 13,
+  //   borderRadius: 18,
+  //   borderWidth: StyleSheet.hairlineWidth,
+  // },
+  // envCopy: { flex: 1, minWidth: 0 },
+  // envValue: { fontFamily: 'Manrope_800ExtraBold', fontSize: 15, lineHeight: 19 },
+  // envLabel: { fontFamily: 'Manrope_500Medium', fontSize: 10.5, marginTop: 1 },
   hero: {
     borderRadius: CardRadius,
     borderWidth: StyleSheet.hairlineWidth,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Switch, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
@@ -232,58 +232,73 @@ function PlantForm({ editId }: { editId?: string }) {
           autoCapitalize="words"
           error={errors.name}
         />
-        <ThemedText type="smallBold">Plant type</ThemedText>
-        <TextField
-          label="Search catalog"
-          placeholder="Monstera, Snake Plant…"
-          value={catalogQuery}
-          onChangeText={setCatalogQuery}
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.catalogScroll}>
-          <View style={styles.catalogRow}>
-            {catalogMatches.slice(0, 12).map((entry) => {
-              const active = type === entry.name && !customType;
-              return (
+        <View style={styles.catalogBlock}>
+          <ThemedText type="smallBold">Plant type</ThemedText>
+          <TextField
+            label="Search catalog"
+            placeholder="Monstera, Snake Plant…"
+            value={catalogQuery}
+            onChangeText={setCatalogQuery}
+          />
+          {customType ? (
+            <TextField
+              label="Custom type"
+              placeholder="e.g. Tropical hybrid"
+              value={type}
+              onChangeText={setType}
+              autoCapitalize="words"
+              error={errors.type}
+            />
+          ) : (
+            <>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.catalogHint}>
+                {type ? `Selected: ${type}` : `Pick from ${PLANT_TYPE_CATALOG.length} common types`}
+              </ThemedText>
+              {!customType && errors.type ? (
+                <ThemedText type="small" style={{ color: theme.danger }}>
+                  {errors.type}
+                </ThemedText>
+              ) : null}
+              <View style={styles.catalogChipsWrap}>
+                {catalogMatches.slice(0, 12).map((entry) => {
+                  const active = type === entry.name && !customType;
+                  return (
+                    <Pressable
+                      key={entry.id}
+                      onPress={() => applyCatalog(entry)}
+                      style={[
+                        styles.catalogChip,
+                        {
+                          borderColor: theme.border,
+                          backgroundColor: active ? `${theme.primary}18` : theme.background,
+                        },
+                      ]}>
+                      <ThemedText type="smallBold" themeColor={active ? 'primary' : 'text'}>
+                        {entry.name}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
                 <Pressable
-                  key={entry.id}
-                  onPress={() => applyCatalog(entry)}
+                  onPress={() => {
+                    setCustomType(true);
+                    setType('');
+                  }}
                   style={[
                     styles.catalogChip,
-                    { borderColor: theme.border, backgroundColor: active ? `${theme.primary}18` : theme.background },
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: customType ? `${theme.primary}18` : theme.background,
+                    },
                   ]}>
-                  <ThemedText type="smallBold" themeColor={active ? 'primary' : 'text'}>
-                    {entry.name}
+                  <ThemedText type="smallBold" themeColor={customType ? 'primary' : 'text'}>
+                    Custom
                   </ThemedText>
                 </Pressable>
-              );
-            })}
-            <Pressable
-              onPress={() => {
-                setCustomType(true);
-                setType('');
-              }}
-              style={[styles.catalogChip, { borderColor: theme.border, backgroundColor: customType ? `${theme.primary}18` : theme.background }]}>
-              <ThemedText type="smallBold" themeColor={customType ? 'primary' : 'text'}>Custom</ThemedText>
-            </Pressable>
-          </View>
-        </ScrollView>
-        {customType ? (
-          <TextField
-            label="Custom type"
-            placeholder="e.g. Tropical hybrid"
-            value={type}
-            onChangeText={setType}
-            autoCapitalize="words"
-            error={errors.type}
-          />
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            {type ? `Selected: ${type}` : `Pick from ${PLANT_TYPE_CATALOG.length} common types`}
-          </ThemedText>
-        )}
-        {!customType && errors.type ? (
-          <ThemedText type="small" style={{ color: theme.danger }}>{errors.type}</ThemedText>
-        ) : null}
+              </View>
+            </>
+          )}
+        </View>
         <TextField
           label="Nickname"
           placeholder="e.g. Mona"
@@ -474,18 +489,24 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: Spacing.one,
   },
-  catalogScroll: {
-    marginVertical: Spacing.one,
-  },
-  catalogRow: {
-    flexDirection: 'row',
+  catalogBlock: {
     gap: Spacing.two,
-    paddingRight: Spacing.two,
+    alignSelf: 'stretch',
+  },
+  catalogHint: {
+    marginTop: -Spacing.one,
+  },
+  catalogChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
+    alignSelf: 'stretch',
   },
   catalogChip: {
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 8,
+    flexShrink: 0,
   },
 });
